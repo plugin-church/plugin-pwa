@@ -9,6 +9,8 @@
 .phone ol{padding:0;list-style:none;counter-reset:step}
 .phone li{counter-increment:step;position:relative;min-height:32px;padding:2px 0 0 43px;color:#233c41}
 .phone strong{color:#103d44}
+.phone .safari-icon{width:1.2em;height:1.2em;vertical-align:-.22em;flex:none;pointer-events:none}
+.phone li .safari-icon{margin-right:.2em}
 .phone li+li{margin-top:clamp(13px,2.7dvh,23px)}
 .phone li::before{content:counter(step);position:absolute;left:0;top:0;border-radius:50%;width:32px;line-height:32px;text-align:center;background:#dff1ee;color:#10474b;font-weight:700;font-size:18px}
 .phone small{display:block;margin-top:4px;font-size:16px;color:#455c60}
@@ -26,24 +28,31 @@
  @keyframes point{50%{translate:0 -7px}}
 }
 .phone .examples{padding-bottom:env(safe-area-inset-bottom)}
-.phone h3{font-size:20px;line-height:1.25;margin-top:18px}
-.phone figure{margin-top:17px}
+.phone h3{font-size:20px;line-height:1.25;margin-top:12px}
+.phone figure{margin-top:12px}
 .phone figcaption{font-size:17px;font-weight:600;margin-bottom:7px}
 .phone .sample{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;gap:6px;border-radius:12px;background:#f0f3f6;font-size:16px;color:#19262b;pointer-events:none}
 .phone figure:first-of-type .sample{padding-block:5px;color:#52636f;border:0;border-radius:12px}
-.phone .sample svg{width:100%;max-height:48px}
+.phone figure:first-of-type svg{width:100%;max-height:48px}
 .phone .compact,.phone:is([data-menu=more],[data-menu=page]) .toolbar{display:none}
 .phone:is([data-menu=more],[data-menu=page]) .compact{display:flex}
 .phone[data-menu=page] .mark{transform:translateX(-197px)}
 .phone .sample+.sample{border-top:1px solid #d3dadd;border-radius:0 0 12px 12px}
 .phone .sample b{color:#054eb0}
-.phone .plus{border:2px solid;border-radius:5px;font-size:21px;line-height:17px;width:21px;text-align:center}
+.phone .actions{justify-content:space-around;padding:9px 6px;font-size:14px}
+.phone .actions span{display:grid;justify-items:center;gap:4px}
+.phone .actions svg{width:36px;height:36px;padding:7px;border-radius:50%;background:#e1e6eb}
+.phone .actions span:last-child svg{background:#ffdf85}
 .phone .switch{flex:none;width:39px;padding:2px;border-radius:18px;background:#178147}
 .phone .switch::before{content:"";display:block;width:19px;height:19px;margin-left:auto;background:white;border-radius:50%}
+@media(max-width:350px){
+ .phone li{font-size:17px;padding-left:38px}
+ .phone li::before{width:30px;line-height:30px}
+}
 @media(max-height:560px){
  .phone-scroll{padding-bottom:4px}
  .phone .read-first{margin-bottom:6px}
- .phone li+li{margin-top:8px}
+ .phone li+li{margin-top:6px}
  .phone .cue{font-size:17px;padding-top:8px}
  .phone .cue svg{height:32px;margin-top:4px}
  #sheet-body .phone .pictures{margin-top:12px}

@@ -7,6 +7,7 @@ client = Path(__file__).resolve().parents[1]/'dist'/'plugin-pwa.js'
 ua = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 '
       '(KHTML, like Gecko) Version/{}.0 Mobile/15E148 Safari/604.1')
 html = """<!doctype html>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="/manifest">
 <script>window.PluginPWAConfig = {name:'Field Notes',caching:false,splash:false,
@@ -43,9 +44,17 @@ with sync_playwright() as p:
             sheet = t.locator('dialog.iphone[open]')
             sheet.wait_for()
             assert t.locator('pwa-install').evaluate('e=>e.isDialogHidden')
-            assert sheet.locator('li').count() == 3
-            assert sheet.locator('li button, li svg').count() == 0
-            assert 'Add to Home Screen' in sheet.locator('li').nth(1).inner_text()
+            steps = sheet.locator('li')
+            assert steps.count() == 4
+            labels = ['Share', 'View More', 'Add to Home Screen', 'Add']
+            for index, label in enumerate(labels):
+                assert label in steps.nth(index).inner_text()
+            assert sheet.locator('li button,li a').count() == 0
+            icons = sheet.locator('li strong svg.safari-icon')
+            assert icons.count() == 3
+            assert icons.evaluate_all('''icons=>icons.every(icon=>
+                icon.getAttribute('aria-hidden')==='true' && getComputedStyle(icon).pointerEvents==='none'
+                && icon.getBoundingClientRect().width>=20)''')
             arrow = sheet.locator('.cue svg')
             def arrow_x():
                 box = arrow.bounding_box()
@@ -56,8 +65,11 @@ with sync_playwright() as p:
             sheet.locator('.missing').click()
             assert sheet.locator('.phone').get_attribute('data-menu') == menu
             assert abs(arrow_x()-{'page':84,'more':350,'bar':195}[menu])<2
+            assert steps.first.locator('svg.safari-icon').count() == 1
             sheet.locator('.pictures').click()
-            assert sheet.locator('.sample:visible').count() == 4
+            assert sheet.locator('.sample:visible').count() == 5
+            captions = sheet.locator('figcaption').all_inner_texts()
+            assert len(captions)==4 and '2. Tap View More' in captions[1] and 'Add to Home Screen' in captions[2]
             assert sheet.locator('.compact').is_visible() == (menu != 'bar')
             assert arrow.is_hidden()
             sheet.locator('.back').click()

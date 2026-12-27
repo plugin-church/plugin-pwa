@@ -1,18 +1,23 @@
 // Safari owns the toolbar and Share sheet. The page can offer directions
 // before they open, but can't inspect the user's toolbar layout.
 function showIPhone(trigger) {
+    // The icons identify controls in Safari. Keep their names readable without SVG.
+    const icon = shapes => `<svg class="safari-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`;
+    const share = icon('<path d="M8 9H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-3M12 15V2m-4 4 4-4 4 4"/>');
+    const more = icon('<path d="m5 9 7 7 7-7"/>');
+    const add = icon('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 12h9M12 7.5v9"/>');
+    const shareLabel = `<strong>${share}Share</strong>`;
     const panel = document.createElement('div');
     panel.className = 'phone';
     panel.innerHTML = `
         <div class="phone-scroll">
             <div class="steps">
-                <div class="read-first">Read all 3 steps before tapping Share.</div>
+                <div class="read-first">Read all 4 steps before tapping Share.</div>
                 <ol role="list">
-                    <li aria-live="polite">Tap <strong>Share</strong> in Safari.</li>
-                    <li>Tap <strong>Add to Home Screen</strong>.
-                        <small>Scroll or tap <b>View More</b>.</small>
-                    </li>
-                    <li>Turn on <strong>Open as Web App</strong> if you see it. Then tap <strong>Add</strong>.</li>
+                    <li aria-live="polite">Tap ${shareLabel} in Safari.</li>
+                    <li>Tap <strong>${more}View More</strong> if shown.</li>
+                    <li>Tap <strong>${add}Add to Home Screen</strong>.</li>
+                    <li>Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</li>
                 </ol>
                 <button type="button" class="pictures">
                     <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="4"/><circle cx="8" cy="9" r="2"/><path d="m3 18 5-5 3 3 5-6 6 7"/></svg>
@@ -43,12 +48,20 @@ function showIPhone(trigger) {
                     </div>
                 </figure>
                 <figure>
-                    <figcaption>2. In the Share menu</figcaption>
-                    <div class="sample" aria-hidden="true">Add to Home Screen <span class="plus">+</span></div>
+                    <figcaption>2. Tap View More if shown</figcaption>
+                    <div class="sample actions" aria-hidden="true">
+                        <span>${icon('<rect x="4" y="7" width="12" height="15" rx="2"/><path d="M9 7V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-2"/>')}Copy</span>
+                        <span>${icon('<path d="M6 21V3h12v18l-6-5z"/>')}Bookmark</span>
+                        <span>${more}View More</span>
+                    </div>
+                </figure>
+                <figure>
+                    <figcaption>3. Scroll down to Add to Home Screen</figcaption>
+                    <div class="sample" aria-hidden="true">Add to Home Screen ${add}</div>
                     <small>If it’s missing, scroll to <b>Edit Actions</b> and add it to the menu.</small>
                 </figure>
                 <figure>
-                    <figcaption>3. On the last screen</figcaption>
+                    <figcaption>4. On the last screen</figcaption>
                     <div class="sample" aria-hidden="true"><span>Cancel</span><b>Add</b></div>
                     <div class="sample" aria-hidden="true">Open as Web App <span class="switch"></span></div>
                 </figure>
@@ -82,15 +95,15 @@ function showIPhone(trigger) {
         } else {
             panel.dataset.menu = safariVersion >= 27 ? 'page' : safariVersion >= 26 ? 'more' : 'bar';
             if (panel.dataset.menu === 'page') {
-                first.innerHTML = 'Tap <strong>Page Menu</strong>, then <strong>Share</strong>.';
+                first.innerHTML = `Tap <strong>Page Menu</strong>, then ${shareLabel}.`;
                 caption.textContent = '1. Open Page Menu, then tap Share';
                 cue.textContent = 'Look just to the left of the web address for the menu.';
             } else if (panel.dataset.menu === 'more') {
-                first.innerHTML = 'Tap the <strong>three dots</strong>, then <strong>Share</strong>.';
+                first.innerHTML = `Tap the <strong>three dots</strong>, then ${shareLabel}.`;
                 caption.textContent = '1. Tap the three dots, then Share';
                 cue.textContent = 'Look for the three dots at the bottom right of Safari.';
             } else {
-                first.innerHTML = 'Show the toolbar, then tap <strong>Share</strong>.';
+                first.innerHTML = `Show the toolbar, then tap ${shareLabel}.`;
                 cue.textContent = 'Tap the bottom edge of Safari to show the toolbar.';
             }
             help.textContent = 'I see Share now';
