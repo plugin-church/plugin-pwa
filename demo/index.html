@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="application-name" content="Field Notes">
+<meta name="theme-color" content="#164c43">
+<title>Field Notes · App settings</title>
+<script defer src="./plugin-pwa.js" data-description="A pocket guide to the outdoors." data-install-description="Add Field Notes to your home screen to open it in one tap." data-delay="1600"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#163d35;background:#f6f7f2;font:16px/1.45 system-ui,sans-serif}
+main{padding:clamp(26px,7vw,60px) 22px;margin:auto;max-width:520px}
+header{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:700;letter-spacing:-.6px}
+svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+header svg{color:#f6e6aa;width:42px;height:42px;padding:8px;border-radius:13px;background:#164c43}
+h1{font-size:34px;line-height:1.1;letter-spacing:-1.4px;margin:50px 0 10px}
+p{font-size:15px;color:#526b63;margin:0 0 26px}
+section{border:1px solid #dfe6df;border-radius:20px;background:white;overflow:hidden;box-shadow:0 7px 25px #23433a06}
+button,label{font:inherit;cursor:pointer;display:flex;gap:14px;align-items:center;padding:21px 17px;text-align:left;border:0;background:transparent;color:inherit;width:100%}
+button{font-weight:650;border-bottom:1px solid #e5ebe6}
+button:focus-visible{outline:2px solid #164c43;outline-offset:-4px}
+button:hover,label:hover{background:#f2f7f5}
+button svg:last-child,input{margin-left:auto}
+input{width:21px;height:21px;accent-color:#164c43;flex:none}
+small{font-size:13px;display:block;color:#587366;margin-top:3px}
+[hidden]{display:none!important}
+#installed{padding:20px;display:none}
+section:has([data-pwa-install][hidden]) #installed{display:block}
+footer{margin-top:30px;color:#637970;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 19 7-14 4 9 3-6 6 11M2 19h20M6 11l3 1 2-2"/></svg>Field Notes</header>
+<h1>App settings</h1>
+<p>Keep your pocket guide within reach.</p>
+<section>
+<button type="button" data-pwa-install aria-haspopup="dialog">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+Install Field Notes
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+</button>
+<label data-pwa-reminder-row>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7m5 10a2.3 2.3 0 0 0 4 0"/></svg>
+<span>Install reminders<small>Show the guide on mobile visits.</small></span>
+<input type="checkbox" data-pwa-reminders checked>
+</label>
+<div id="installed" role="status">Field Notes is installed.</div>
+</section>
+<footer>Plugin PWA · Standalone demo</footer>
+</main>
+</body>
+</html>

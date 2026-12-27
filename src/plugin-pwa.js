@@ -1,0 +1,298 @@
+/* Plugin PWA · 0.1.0 preview · classic browser script */
+(() => {
+    'use strict';
+    const script = document.currentScript;
+    if (!script?.src || window.PluginPWA || window.top !== window) return;
+    const cfg = script.dataset;
+    const base = new URL(cfg.scope || './', script.src);
+    if (!base.pathname.endsWith('/')) base.pathname += '/';
+    if (base.origin !== location.origin || base.search || base.hash ||
+        !location.pathname.startsWith(base.pathname)) return;
+    const workerURL = new URL(cfg.worker || './plugin-pwa-sw.js', script.src).href;
+    const virtual = new URL('manifest.webmanifest', base).href;
+    const storageKey = 'plugin-pwa:install:v1:' + base.href;
+    const mode = cfg.prompt || 'auto';
+    const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const mobile = isApple || /Android/.test(navigator.userAgent);
+    const display = matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)');
+    const installed = () => confirmed || navigator.standalone === true || display.matches;
+    const meta = query => document.querySelector(query)?.content.trim();
+    const hashColor = value => /^#[a-f0-9]{6}$/i.test(value || '');
+    const linkedManifest = () => document.querySelector('link[rel~="manifest"][href]');
+    const emit = (name, detail) => document.dispatchEvent(new CustomEvent('plugin-pwa:' + name, {detail}));
+    const domReady = document.readyState === 'loading'
+        ? new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}))
+        : Promise.resolve();
+    let name, tint, guide, element, earlyEvent, manifestURL, confirmed = false;
+    let offered = false, reminders = true, autoReady = false;
+    try { offered = sessionStorage.getItem(storageKey + ':offered') === 'yes'; } catch {}
+    try { reminders = localStorage.getItem(storageKey + ':reminders') !== 'off'; } catch {}
+
+    // The web component only mounts once the manifest is ready.
+    function rememberEarlyPrompt(event) {
+        if (installed() || document.querySelector('pwa-install')) return;
+        event.preventDefault();
+        earlyEvent = event;
+    }
+    if (mode !== 'off') window.addEventListener('beforeinstallprompt', rememberEarlyPrompt);
+
+    function identify() {
+        name = cfg.name?.trim() || meta('meta[name="application-name"]') ||
+            meta('meta[property="og:site_name"]') || location.hostname;
+        const color = cfg.theme || meta('meta[name="theme-color"]');
+        tint = hashColor(color) ? color : '#20645f';
+    }
+
+    function appIcon() {
+        const candidates = [...document.querySelectorAll('link[rel~="apple-touch-icon"][href], link[rel~="icon"][href]')];
+        candidates.sort((a,b) => (parseInt(b.sizes.value) || 0) - (parseInt(a.sizes.value) || 0));
+        for (const candidate of [cfg.icon, ...candidates.map(link => link.href)]) {
+            if (!candidate) continue;
+            try {
+                const url = new URL(candidate, base);
+                if (url.origin === location.origin && /^https?:$/.test(url.protocol)) return url.href;
+            } catch {}
+        }
+    }
+
+    async function picture(src) {
+        if (!src) return;
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = src;
+        try {
+            await Promise.race([img.decode(), new Promise(resolve => setTimeout(resolve, 2000))]);
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) return img;
+        } catch {}
+    }
+
+    // No private page text or markup goes into the manifest.
+    async function generate() {
+        const cache = await caches.open(storageKey);
+        const src = appIcon();
+        const fingerprint = JSON.stringify([name, cfg.shortName, tint, src, cfg.description, cfg.revision]);
+        const previous = await cache.match(virtual);
+        const iconURLs = [192,512].map(size => new URL('plugin-pwa-' + size + '.png', base).href);
+        const signature = encodeURIComponent(fingerprint);
+        const complete = previous && (await Promise.all(iconURLs.map(url => cache.match(url)))).every(Boolean);
+        if (complete && previous.headers.get('X-Plugin-PWA') === signature) return;
+        const image = await picture(src);
+        if (src && !image && complete) return;
+        const icons = [];
+        for (const size of [192,512]) {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = tint;
+            ctx.fillRect(0, 0, size, size);
+            if (image) {
+                const scale = size / Math.max(image.naturalWidth, image.naturalHeight);
+                const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+                ctx.drawImage(image, (size-w)/2, (size-h)/2, w, h);
+            } else {
+                const [r,g,b] = tint.slice(1).match(/../g).map(v=>parseInt(v,16));
+                ctx.fillStyle = r*.299 + g*.587 + b*.114 > 154 ? '#142129' : '#fff';
+                ctx.font = 'bold ' + Math.round(size * .62) + 'px system-ui';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(Array.from(name)[0].toUpperCase(), size/2, size/2, size*.8);
+            }
+            const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+            if (!png) throw new Error('Unable to draw an app icon.');
+            const iconURL = iconURLs[icons.length];
+            await cache.put(iconURL, new Response(png, {headers:{'Content-Type':'image/png'}}));
+            icons.push({src:iconURL, sizes:size+'x'+size, type:'image/png'});
+        }
+        const manifest = {
+            id:base.href, start_url:base.href, scope:base.href, name,
+            short_name:cfg.shortName || name, description:cfg.description || '',
+            theme_color:tint, background_color:'#ffffff', display:'standalone', icons,
+            related_applications:[{platform:'webapp', url:virtual, id:base.href}]
+        };
+        const headers = {'Content-Type':'application/manifest+json'};
+        // Retry a temporarily unavailable icon on a future visit.
+        if (!src || image) headers['X-Plugin-PWA'] = signature;
+        await cache.put(virtual, new Response(JSON.stringify(manifest), {headers}));
+    }
+
+    async function attachManifest() {
+        if (linkedManifest()) return linkedManifest().href;
+        const sw = navigator.serviceWorker;
+        if (!sw || !window.isSecureContext || !window.caches)
+            throw new Error('Automatic manifest generation needs HTTPS or localhost and storage.');
+        const target = new URL(workerURL);
+        if (target.origin !== location.origin || !base.pathname.startsWith(new URL('./',target).pathname))
+            throw new Error('Place the service worker in the app folder or above it.');
+        if (sw.controller && sw.controller.scriptURL !== workerURL)
+            throw new Error('Another service worker controls this page. Keeping it intact.');
+        for (const reg of await sw.getRegistrations()) {
+            if (!reg.scope.startsWith(base.href) && !base.href.startsWith(reg.scope)) continue;
+            if (reg.scope !== base.href || [reg.active, reg.waiting, reg.installing].some(w => w && w.scriptURL !== workerURL))
+                throw new Error('Another app already uses this scope. Keeping its service worker.');
+        }
+        await generate();
+        await sw.register(workerURL, {scope:base.href});
+        if (sw.controller?.scriptURL !== workerURL) {
+            await new Promise((resolve,reject) => {
+                function finish() {
+                    clearTimeout(timer);
+                    sw.removeEventListener('controllerchange', changed);
+                }
+                function changed() {
+                    if (sw.controller?.scriptURL === workerURL) { finish(); resolve(); }
+                }
+                const timer = setTimeout(() => { finish(); reject(new Error('Worker activation timed out.')); }, 6500);
+                sw.addEventListener('controllerchange', changed);
+                changed();
+            });
+        }
+        if (linkedManifest()) return linkedManifest().href;
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = virtual;
+        document.head.append(link);
+        return virtual;
+    }
+
+    function loadComponent() {
+        if (customElements.get('pwa-install')) return;
+        /*::installer::*/
+    }
+
+    /*::guide::*/
+
+    function updateControls() {
+        const hide = installed() || mode === 'off';
+        document.querySelectorAll('[data-pwa-install], [data-pwa-reminder-row]').forEach(el => {
+            el.hidden = hide;
+        });
+        document.querySelectorAll('input[data-pwa-reminders]').forEach(el => {
+            el.checked = reminders;
+            el.disabled = hide || mode !== 'auto';
+        });
+    }
+    function setReminders(enabled) {
+        reminders = Boolean(enabled);
+        try { localStorage.setItem(storageKey + ':reminders', reminders ? 'on' : 'off'); } catch {}
+        updateControls();
+    }
+    function onInstalled() {
+        if (confirmed) return;
+        confirmed = true;
+        guide?.reset();
+        element?.hideDialog?.();
+        updateControls();
+        emit('installed');
+    }
+    function present(trigger) {
+        if (installed() || mode === 'off' || guide?.isOpen) return false;
+        if (element?.isInstallAvailable && element.isDialogHidden === false) return false;
+        offered = true;
+        try { sessionStorage.setItem(storageKey + ':offered','yes'); } catch {}
+        if (element?.isInstallAvailable && element.showDialog) {
+            element.showDialog();
+            emit('prompt', {type:'component'});
+        } else {
+            guide ||= createGuide();
+            guide.show(trigger);
+            emit('prompt', {type:'guide'});
+        }
+        return true;
+    }
+    function tryAuto() {
+        if (!autoReady || mode !== 'auto' || !mobile || offered || !reminders ||
+            document.hidden || !manifestURL || installed() || document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])') ||
+            document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) return;
+        present();
+    }
+
+    async function detectRelated() {
+        if (!navigator.getInstalledRelatedApps) return;
+        try {
+            const apps = await navigator.getInstalledRelatedApps();
+            if (apps.some(app => app.platform === 'webapp' &&
+                (app.url === manifestURL || (manifestURL === virtual && app.id === base.href)))) onInstalled();
+        } catch {}
+    }
+
+    function mountInstaller() {
+        if (document.querySelector('pwa-install')) {
+            element = document.querySelector('pwa-install');
+        } else {
+            loadComponent();
+            element = document.createElement('pwa-install');
+            element.setAttribute('manifest-url', manifestURL);
+            element.setAttribute('manual-apple','');
+            element.setAttribute('manual-chrome','');
+            element.setAttribute('styles', JSON.stringify({'--tint-color':tint}));
+            element.isDialogHidden = true;
+            if (cfg.name || manifestURL === virtual) element.setAttribute('name',name);
+            if (cfg.description) element.setAttribute('description',cfg.description);
+            if (cfg.installDescription) element.setAttribute('install-description', cfg.installDescription);
+            document.body.append(element);
+        }
+        element.addEventListener('pwa-install-success-event',onInstalled);
+        element.addEventListener('pwa-install-available-event',() => setTimeout(() => {
+            // Swap an open guide for the real install UI, never reopen a dismissed guide.
+            if (guide?.isOpen && !installed() && !document.hidden && element.isInstallAvailable && element.showDialog) {
+                guide.reset();
+                element.showDialog();
+                emit('prompt', {type:'component'});
+            } else tryAuto();
+        }, 0));
+        element.addEventListener('pwa-install-fail-event',event => {
+            if (installed() || event.detail?.errorName === 'AbortError' || event.detail?.fallbackAvailable) return;
+            element.hideDialog?.();
+            guide ||= createGuide();
+            if (!guide.isOpen) guide.show();
+        });
+        if (earlyEvent) element.externalPromptEvent = earlyEvent;
+    }
+
+    async function init() {
+        await domReady;
+        identify();
+        updateControls();
+        try {
+            manifestURL = await attachManifest();
+            if (mode !== 'off' && !installed()) {
+                await Promise.race([detectRelated(), new Promise(r => setTimeout(r,1200))]);
+                if (!installed()) mountInstaller();
+            }
+        } catch (err) {
+            console.warn('[Plugin PWA]', err.message);
+            emit('warning',{message:err.message});
+        } finally {
+            window.removeEventListener('beforeinstallprompt',rememberEarlyPrompt);
+            earlyEvent = null;
+        }
+        updateControls();
+        if (mode === 'auto' && mobile && manifestURL && !installed()) {
+            const delay = cfg.delay === undefined ? 1600 : Math.max(0, Number(cfg.delay) || 0);
+            setTimeout(() => {autoReady = true; tryAuto();},delay);
+        }
+        return {manifestURL:manifestURL || null};
+    }
+    window.addEventListener('appinstalled',onInstalled);
+    display.addEventListener?.('change',() => { if (display.matches) onInstalled(); });
+    document.addEventListener('visibilitychange', tryAuto);
+    document.addEventListener('change',e => {
+        if (e.target.matches?.('input[data-pwa-reminders]')) setReminders(e.target.checked);
+    });
+    document.addEventListener('click', e => {
+        const btn = e.target.closest?.('[data-pwa-install]');
+        if (!btn || e.defaultPrevented || btn.matches(':disabled')) return;
+        e.preventDefault();
+        show(btn);
+    });
+    const ready = init();
+    async function show(trigger) {
+        await ready;
+        return present(trigger);
+    }
+    window.PluginPWA = Object.freeze({
+        ready, install:Object.freeze({show, setReminders, refresh:updateControls,
+            get installed(){return installed();}, get reminders(){return reminders;}})
+    });
+})();
