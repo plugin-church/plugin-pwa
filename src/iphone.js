@@ -7,6 +7,7 @@ function showIPhone(trigger) {
     const more = icon('<path d="m5 9 7 7 7-7"/>');
     const add = icon('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 12h9M12 7.5v9"/>');
     const shareLabel = `<strong>${share}Share</strong>`;
+    const modern = safariVersion >= 26;
     const panel = document.createElement('div');
     panel.className = 'phone';
     panel.innerHTML = `
@@ -17,7 +18,7 @@ function showIPhone(trigger) {
             </div>
             <div class="read-first">Read all 4 steps before tapping Share.</div>
             <ol role="list">
-                <li><span class="first" aria-live="polite">Tap ${shareLabel} in Safari.</span>
+                <li><span class="instruction" aria-live="polite">Tap ${shareLabel} in Safari.</span>
                     <div class="sample bar" aria-hidden="true">
                         <svg class="toolbar" viewBox="0 0 280 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M19 9 10 18l9 9m53-18 9 9-9 9M200 11q-6-4-12-1v16q6-3 12 1 6-4 12-1V10q-6-3-12 1v16M259 12h-5v16h16v-5"/><rect x="259" y="7" width="16" height="16" rx="3"/>
@@ -33,18 +34,21 @@ function showIPhone(trigger) {
                         </svg>
                     </div>
                 </li>
-                <li>Tap <strong>${more}View More</strong> if shown.
+                <li><span class="instruction">Tap <strong>${more}View More</strong> if shown.</span>
                     <div class="sample actions" aria-hidden="true">
-                        <span>${icon('<rect x="4" y="7" width="12" height="15" rx="2"/><path d="M9 7V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-2"/>')}</span>
-                        <span>${icon('<path d="M6 21V3h12v18l-6-5z"/>')}</span>
-                        <span class="highlight">${more}View More</span>
+                        <span>${icon('<path d="M5 7h6l4 4v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm6 0v4h4M8 7V4a2 2 0 0 1 2-2h6l5 5v9a2 2 0 0 1-2 2h-4m1-16v5h5"/>')}Copy</span>
+                        <span>${icon('<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18l-6-6z"/>')}Add to<br>Bookmarks</span>
+                        <span>${icon('<circle cx="6" cy="12" r="4.5"/><circle cx="18" cy="12" r="4.5"/><path d="M10.5 12q1.5-2 3 0M0 12h1.5m21 0H24"/>')}Add to Reading List</span>
+                        <span class="view-more">${more}View More</span>
                     </div>
                 </li>
-                <li>Tap <strong>${add}Add to Home Screen</strong>.
-                    <div class="sample" aria-hidden="true">Add to Home Screen <span class="highlight">${add}</span></div>
+                <li><span class="instruction">Tap <strong>${add}Add to Home Screen</strong>.</span>
+                    <div class="sample ${modern ? 'home' : 'legacy-home'}" aria-hidden="true">${add}Add to Home Screen</div>
                 </li>
-                <li>Tap <strong>Add</strong> in the top right.
-                    <div class="sample" aria-hidden="true">Cancel <b class="highlight">Add</b></div>
+                <li><span class="instruction">Tap <strong>Add</strong> in the top right.</span>
+                    <div class="sample confirm" aria-hidden="true">${modern
+                        ? '<span>×</span><strong>Add to Home Screen</strong>'
+                        : 'Cancel'}<b>Add</b></div>
                 </li>
             </ol>
         </div>
@@ -64,7 +68,7 @@ function showIPhone(trigger) {
         scroll.scrollTop = 0;
     }
     find('.views').onchange = changeView;
-    const first = find('.first'), cue = find('.cue span'), help = find('.missing');
+    const first = find('.instruction'), cue = find('.cue span'), help = find('.missing');
     const original = [first.innerHTML, cue.textContent, help.textContent];
     help.onclick = () => {
         if (panel.dataset.menu) {

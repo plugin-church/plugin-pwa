@@ -60,12 +60,32 @@ with sync_playwright() as p:
             samples = sheet.locator('.sample:visible')
             assert pictures.is_checked() and samples.count() == 4
             assert 'Add to Home Screen' in samples.nth(2).inner_text()
+            accessible = sheet.locator('ol').aria_snapshot()
+            assert all(label in accessible for label in [*labels, 'if shown.', 'in the top right.'])
+            assert 'Copy' not in accessible
+            def check_pictures():
+                assert sheet.locator('li .instruction').evaluate_all('''items=>items.length===4 &&
+                    items.every(e=>e.offsetWidth===1 && getComputedStyle(e).clipPath!=='none')''')
+                assert samples.evaluate_all('''rows=>rows.every(row=>{
+                    const item=row.parentElement, r=row.getBoundingClientRect(), b=item.getBoundingClientRect();
+                    return r.left >= b.left+36 && Math.abs(r.top-b.top)<1 && Math.abs(r.height-b.height)<1;
+                })''')
+                actions = sheet.locator('.actions svg')
+                assert actions.count() == 4
+                assert actions.last.evaluate('''icon=>{
+                    const r=icon.getBoundingClientRect(), text=document.createRange();
+                    text.selectNodeContents(icon.nextSibling);
+                    return r.width>=44 && Math.abs(r.width-r.height)<1 && getComputedStyle(icon).borderRadius==='50%'
+                        && text.getBoundingClientRect().top>=r.bottom && icon.nextSibling.textContent==='View More';
+                }''')
+            check_pictures()
             assert samples.evaluate_all('''rows=>rows.every(e=>e.getAttribute('aria-hidden')==='true'
                 && getComputedStyle(e).pointerEvents==='none')''')
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollHeight<=e.clientHeight')
             assert 'Example' not in sheet.inner_text()
             plain.click()
             assert plain.is_checked() and samples.count() == 0
+            assert sheet.locator('.instruction').first.bounding_box()['width'] > 100
             assert steps.last.inner_text() == 'Tap Add in the top right.'
             assert 'Open as Web App' not in sheet.inner_text()
             assert 'See pictures' not in sheet.inner_text()
@@ -97,14 +117,10 @@ with sync_playwright() as p:
             t.wait_for_function('visualViewport.width===320')
             trigger.click()
             sheet.wait_for()
-            assert plain.is_checked() and samples.count() == 0
+            assert pictures.is_checked() and samples.count() == 4
+            check_pictures()
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollWidth<=e.clientWidth')
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollHeight<=e.clientHeight')
-            assert steps.last.bounding_box()['y'] < 265
-            pictures.click()
-            assert samples.count() == 4
-            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollWidth<=e.clientWidth')
-            samples.last.scroll_into_view_if_needed()
             assert samples.last.bounding_box()['y'] + samples.last.bounding_box()['height'] <= sheet.locator('.missing').bounding_box()['y'] + 1
             plain.click()
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollTop===0')
@@ -116,6 +132,10 @@ with sync_playwright() as p:
             assert trigger.evaluate('e=>document.activeElement===e')
             trigger.click()
             sheet.wait_for()
+            assert plain.is_checked() and samples.count() == 0
+            pictures.click()
+            samples.last.scroll_into_view_if_needed()
+            assert samples.last.bounding_box()['y'] + samples.last.bounding_box()['height'] <= sheet.locator('.missing').bounding_box()['y'] + 1
             t.evaluate("document.querySelector('pwa-install').dispatchEvent(new Event('pwa-install-available-event'))")
             t.wait_for_timeout(60)
             assert sheet.is_visible() and t.locator('pwa-install').evaluate('e=>e.isDialogHidden')

@@ -19,13 +19,23 @@
 .phone strong .safari-icon{margin-right:.2em}
 .phone li+li{margin-top:clamp(13px,2.7dvh,23px)}
 .phone li::before{content:counter(step);position:absolute;left:0;top:0;border-radius:50%;width:32px;line-height:32px;text-align:center;background:#dff1ee;color:#10474b;font-weight:700;font-size:18px}
-.phone:not(.plain) li+li{margin-top:clamp(8px,calc(10dvh - 52px),22px)}
-.phone .sample{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:5px;padding:4px 10px 4px 14px;min-height:38px;border-radius:11px;background:#eff2f5;font-size:16px;line-height:1.25;color:#19262b;pointer-events:none;user-select:none;-webkit-user-select:none}
-.phone .highlight{display:flex;align-items:center;gap:4px;background:#ffdf85;border-radius:9px;padding:4px 8px}
-.phone .sample b{color:#074677}
-.phone .actions{justify-content:space-evenly}
-.phone .actions span{display:flex}
-.phone .actions span:not(.highlight){color:#536573}
+/* Let assistive technology read the same steps in either view. */
+.phone:not(.plain) :is(.instruction,.read-first){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.phone:not(.plain) ol{padding-top:clamp(0px,calc(6dvh - 30px),12px)}
+.phone:not(.plain) li{padding-top:0}
+.phone:not(.plain) li::before{top:50%;transform:translateY(-50%)}
+.phone .sample{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 10px;min-height:clamp(40px,8dvh,54px);border-radius:14px;background:#f0f0f3;font-size:16px;line-height:1.25;color:#121214;pointer-events:none;user-select:none;-webkit-user-select:none}
+.phone .sample.actions{display:grid;grid-template-columns:.9fr 1fr 1.1fr 1fr;gap:0;align-items:start;padding:8px 3px;background:#f7f7f9;font-size:clamp(11px,3.2vw,14px);line-height:1.15;text-align:center;letter-spacing:-.02em}
+.phone .actions .safari-icon{display:block;margin:0 auto 6px;width:clamp(44px,15vw,66px);height:auto;aspect-ratio:1;padding:clamp(12px,4.1vw,18px);border-radius:50%;background:#e4e4e7;stroke-width:1.6}
+.phone .view-more svg,.phone .confirm b{box-shadow:0 0 0 3px #ffcf57}
+.phone .actions .view-more svg{stroke-width:2.2}
+.phone .home{justify-content:flex-start;gap:12px;padding-left:16px}
+.phone .legacy-home{flex-direction:row-reverse}
+.phone .home svg{stroke-width:1.6}
+.phone .confirm span,.phone .confirm b{display:grid;place-items:center;border-radius:24px;height:32px}
+.phone .confirm span{width:32px;flex:none;background:#fff;font-size:23px}
+.phone .confirm strong{font-size:clamp(13px,3.8vw,16px);text-align:center;color:inherit;letter-spacing:-.03em}
+.phone .confirm b{background:#1264d8;color:#fff;padding-inline:10px;font-size:15px;font-weight:600}
 .phone .sample.bar{padding:3px 9px;color:#52636f}
 .phone .bar svg{width:100%;height:clamp(32px,5.4dvh,42px)}
 .phone .compact,.phone:is([data-menu=more],[data-menu=page]) .toolbar,.phone.plain .sample{display:none}
@@ -48,6 +58,10 @@
 }
 @media(max-height:560px){
  .phone-scroll{padding-bottom:4px}
+ .phone .views{margin-bottom:6px}
+ .phone .sample.actions{padding-block:5px}
+ .phone .actions .safari-icon{margin-bottom:4px}
+ #sheet-body .phone .missing{min-height:44px;margin-bottom:0}
  .phone .read-first{margin-bottom:6px}
  .phone li+li{margin-top:6px}
  .phone .cue{font-size:17px;padding-top:8px}

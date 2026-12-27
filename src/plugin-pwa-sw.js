@@ -1,7 +1,7 @@
-/* Plugin PWA 0.7.4 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.7.5 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.7.4';
+const release = '0.7.5';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);

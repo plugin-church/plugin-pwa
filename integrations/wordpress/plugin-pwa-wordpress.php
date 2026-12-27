@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Plugin PWA for WordPress
  * Description: Loads Plugin PWA in a chosen site folder using WordPress and optional Elementor branding.
- * Version: 0.7.4
+ * Version: 0.7.5
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Plugin Church
@@ -13,7 +13,7 @@ namespace PluginPWA\WordPress;
 defined('ABSPATH') || exit;
 
 const OPTION = 'plugin_pwa_wordpress';
-const VERSION = '0.7.4';
+const VERSION = '0.7.5';
 
 function settings() {
     return array_merge([
