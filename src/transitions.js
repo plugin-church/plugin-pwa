@@ -2,7 +2,7 @@
 const transitionEffect = cfg.transition ?? options.transition;
 const moving = new Map();
 let reduceMotion;
-function transition(view, {effect = transitionEffect ?? 'fade', direction = 'forward'} = {}) {
+function transition(view, {effect = transitionEffect ?? 'fade', direction = 'forward', duration, distance} = {}) {
     moving.get(view)?.cancel();
     moving.delete(view);
     if (!view?.isConnected || !view.animate || document.hidden ||
@@ -19,16 +19,20 @@ function transition(view, {effect = transitionEffect ?? 'fade', direction = 'for
             });
         }
         if (reduceMotion.matches) return false;
-        const start = {opacity: .4};
-        if (effect === 'lift') start.translate = '0 8px';
-        if (effect === 'slide') {
+        const slide = effect === 'slide';
+        const ms = Number.isFinite(duration) && duration >= 0 ? duration : slide ? 300 : effect === 'fade' ? 160 : 210;
+        if (!ms) return false;
+        const px = Number.isFinite(distance) && distance >= 0 ? distance : slide ? 36 : 8;
+        const start = {opacity: slide ? .25 : .4};
+        if (effect === 'lift') start.translate = '0 ' + px + 'px';
+        if (slide) {
             const reverse = (direction === 'back') !== (document.documentElement.dir === 'rtl');
-            start.translate = reverse ? '-14px 0' : '14px 0';
+            start.translate = (reverse ? -px : px) + 'px 0';
         }
         // The empty end frame restores the site's own opacity and translation.
         const animation = view.animate([start, {}], {
-            duration: effect === 'fade' ? 160 : 210,
-            easing: 'cubic-bezier(.2,.75,.25,1)'
+            duration: ms,
+            easing: slide ? 'cubic-bezier(.3,.45,.32,1)' : 'cubic-bezier(.2,.75,.25,1)'
         });
         moving.set(view, animation);
         animation.oncancel = animation.onfinish = () => {

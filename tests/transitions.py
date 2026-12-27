@@ -36,7 +36,15 @@ with sync_playwright() as p:
             document.documentElement.dir='rtl';
             PluginPWA.transition(view,{effect:'slide'});
             const slide=view.getAnimations()[0];
-            if(parseFloat(slide.effect.getKeyframes()[0].translate)!==-14)return false;
+            if(parseFloat(slide.effect.getKeyframes()[0].translate)!==-36)return false;
+            if(slide.effect.getTiming().duration!==300)return false;
+            slide.pause();slide.currentTime=150;
+            if(parseFloat(getComputedStyle(view).translate)>-5)return false;
+            PluginPWA.transition(view,{effect:'slide',direction:'back',duration:330,distance:48});
+            const custom=view.getAnimations()[0];
+            if(custom.effect.getTiming().duration!==330)return false;
+            if(parseFloat(custom.effect.getKeyframes()[0].translate)!==48)return false;
+            if(PluginPWA.transition(view,{duration:0}) || custom.playState!=='idle')return false;
             PluginPWA.transition(view,{effect:'lift'});
             const a=view.getAnimations()[0];
             a.pause();a.currentTime=75;

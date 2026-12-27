@@ -115,7 +115,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,sync_playwright() as
         t.wait_for_function("document.title==='Home'&&swaps.length===2")
         t.evaluate("history.forward()")
         t.wait_for_function("document.title==='Guide'&&swaps.length===3")
-        assert t.evaluate("slides")==[14,-14,14]
+        assert t.evaluate("slides")==[36,-36,36]
         t.emulate_media(reduced_motion='reduce')
         offline(t)
         t.locator('#slow').click()

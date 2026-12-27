@@ -39,16 +39,20 @@ Only use this for trusted, static, UTF-8 content. The app must own its history. 
 
 ## Page transitions
 
-To animate [instant content swaps](#instant-navigation), add `data-transition="lift"` to the client script on every matching page. Choose `fade` (160 ms), `lift` (8 px up) or `slide` (14 px sideways). Lift and slide take 210 ms and fade in. Slide follows Back and Forward and reverses in right-to-left documents. Only the incoming `main[data-pwa-view]` moves. Initial loads and ordinary document navigations keep their browser behavior. Automatic transitions are off by default.
+To animate [instant content swaps](#instant-navigation), add `data-transition="lift"` to the client script on every matching page. Choose `fade` (160 ms), `lift` (8 px up in 210 ms) or `slide` (36 px sideways in 300 ms). Both movement effects fade in. Slide follows Back and Forward and reverses in right-to-left documents. Only the incoming `main[data-pwa-view]` moves. Initial loads and ordinary document navigations keep their browser behavior. Automatic transitions are off by default.
 
 If your site already replaces content, call the helper once after rendering a different page. No cache, routing library or HTML attributes are required. For example, a tab handler that already knows the previous and next tab positions can call
 
 ```js
 PluginPWA.transition(document.getElementById('screen'), {
   effect: 'slide',
+  duration: 330,
+  distance: 48,
   direction: nextIndex < previousIndex ? 'back' : 'forward'
 });
 ```
+
+The optional `duration` is in milliseconds. A duration of zero cancels the current animation and skips the next one. For slide and lift, `distance` sets the starting offset in CSS pixels. Use the same options on the heading and content to move them together.
 
 Keep fixed bars and dialogs outside the animated element. For edge-to-edge slides, use `overflow-x: clip` on the parent to prevent horizontal overflow. Skip the call for background data refreshes, keystrokes and reselecting the same tab. The [Field Notes example](../examples/field-notes/app.js) uses a hash router.
 
