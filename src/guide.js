@@ -169,7 +169,7 @@ function createGuide() {
             begin.addEventListener('click', () => iphoneSteps(trigger));
             instructions.append(begin);
         } else if (isApple) {
-            instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add.';
+            instructions.textContent = 'In Safari, tap Share, then View More if shown. Tap Add to Home Screen, then Add in the top right.';
         } else if (/Android/.test(navigator.userAgent)) {
             instructions.textContent = 'Open your browser menu and tap Install app or Add to home screen.';
         } else {

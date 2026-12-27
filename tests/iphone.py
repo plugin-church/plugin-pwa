@@ -55,6 +55,23 @@ with sync_playwright() as p:
             assert icons.evaluate_all('''icons=>icons.every(icon=>
                 icon.getAttribute('aria-hidden')==='true' && getComputedStyle(icon).pointerEvents==='none'
                 && icon.getBoundingClientRect().width>=20)''')
+            plain = sheet.get_by_role('radio',name='Steps only')
+            pictures = sheet.get_by_role('radio',name='With pictures')
+            samples = sheet.locator('.sample:visible')
+            assert pictures.is_checked() and samples.count() == 4
+            assert 'Add to Home Screen' in samples.nth(2).inner_text()
+            assert samples.evaluate_all('''rows=>rows.every(e=>e.getAttribute('aria-hidden')==='true'
+                && getComputedStyle(e).pointerEvents==='none')''')
+            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollHeight<=e.clientHeight')
+            assert 'Example' not in sheet.inner_text()
+            plain.click()
+            assert plain.is_checked() and samples.count() == 0
+            assert steps.last.inner_text() == 'Tap Add in the top right.'
+            assert 'Open as Web App' not in sheet.inner_text()
+            assert 'See pictures' not in sheet.inner_text()
+            assert sheet.locator('.pictures,.examples,figure').count() == 0
+            cue = sheet.locator('.cue span')
+            assert cue.inner_text() == 'Tap Share'
             arrow = sheet.locator('.cue svg')
             def arrow_x():
                 box = arrow.bounding_box()
@@ -65,21 +82,32 @@ with sync_playwright() as p:
             sheet.locator('.missing').click()
             assert sheet.locator('.phone').get_attribute('data-menu') == menu
             assert abs(arrow_x()-{'page':84,'more':350,'bar':195}[menu])<2
-            assert steps.first.locator('svg.safari-icon').count() == 1
-            sheet.locator('.pictures').click()
-            assert sheet.locator('.sample:visible').count() == 5
-            captions = sheet.locator('figcaption').all_inner_texts()
-            assert len(captions)==4 and '2. Tap View More' in captions[1] and 'Add to Home Screen' in captions[2]
+            pictures.click()
+            assert pictures.is_checked() and samples.count() == 4
             assert sheet.locator('.compact').is_visible() == (menu != 'bar')
-            assert arrow.is_hidden()
-            sheet.locator('.back').click()
+            assert steps.first.locator('svg.safari-icon').count() == 1
+            assert cue.inner_text() == {'page':'Tap Page Menu', 'more':'Tap the three dots',
+                                        'bar':'Tap the bottom edge'}[menu]
             sheet.locator('.missing').click()
+            assert cue.inner_text() == 'Tap Share'
             assert abs(arrow_x()-195)<2
+            sheet.locator('#close-sheet').click()
+            sheet.wait_for(state='hidden')
             t.set_viewport_size({'width':320,'height':464})
             t.wait_for_function('visualViewport.width===320')
+            trigger.click()
+            sheet.wait_for()
+            assert plain.is_checked() and samples.count() == 0
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollWidth<=e.clientWidth')
             assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollHeight<=e.clientHeight')
-            assert sheet.locator('li').last.bounding_box()['y'] < 245
+            assert steps.last.bounding_box()['y'] < 265
+            pictures.click()
+            assert samples.count() == 4
+            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollWidth<=e.clientWidth')
+            samples.last.scroll_into_view_if_needed()
+            assert samples.last.bounding_box()['y'] + samples.last.bounding_box()['height'] <= sheet.locator('.missing').bounding_box()['y'] + 1
+            plain.click()
+            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollTop===0')
             t.set_viewport_size({'width':650,'height':320})
             sheet.locator('.rotate').wait_for()
             assert arrow.is_hidden()
