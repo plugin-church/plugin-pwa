@@ -1,7 +1,7 @@
-/* Plugin PWA 0.6.1 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.6.2 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.6.1';
+const release = '0.6.2';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -439,7 +439,10 @@ async function serve(request, cfg, rule, background, url = request.url) {
         } catch { /* A cold offline start can still run the saved client. */ }
         return cached?.response || Response.error();
     }
-    const force = cached?.meta.checkVersion || ['reload','no-cache'].includes(request.cache) || /no-cache/.test(request.headers.get('Cache-Control')||'');
+    // A new worker needs the current document's cache version as well as its loader.
+    // An instant copy can still declare the previous release and prevent staging.
+    const force = (cfg.release!==release && rule.kind==='page') || cached?.meta.checkVersion ||
+        ['reload','no-cache'].includes(request.cache) || /no-cache/.test(request.headers.get('Cache-Control')||'');
     // Public, opt-in instant pages render the last good copy before revalidating.
     if (cached && !force && (cfg.instant || (cfg.navigation && rule.approved)) && rule.kind==='page') {
         background(refill(url,cfg,rule));

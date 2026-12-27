@@ -1,4 +1,4 @@
-# Plugin PWA · 0.6.1
+# Plugin PWA · 0.6.2
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
@@ -51,7 +51,7 @@ For an app at `/app/`, put both files in that directory and use `src="/app/plugi
 <script defer src="/app/plugin-pwa.js"
         data-name="Field Notes"
         data-icon="/images/field-notes.png"
-        data-theme="#164c43"
+        data-background="#164c43"
         data-description="A pocket guide to the outdoors."
         data-install-description="Add Field Notes to your home screen to open it in one tap."
         data-prompt="auto"
@@ -63,18 +63,22 @@ For an app at `/app/`, put both files in that directory and use `src="/app/plugi
 | `data-prompt` | `auto` offers the prompt on mobile at most once per tab session. `manual` waits for an explicit action. `off` disables the UI and keeps manifest setup. |
 | `data-delay` | Milliseconds after setup before the automatic offer, default 1600. The offer waits for a visible document and skips active dialogs and text entry. |
 | `data-name`, `data-short-name` | Override the generated app label. Defaults to application-name, og:site_name or hostname so navigating to an article will not rename the app. |
-| `data-theme` | Six-digit hex theme color. Defaults to the theme-color meta tag or a built-in dark teal. |
+| `data-theme` | Optional six-digit hex override for the browser bars. By default the client reads the CSS background of the body over the root element at startup, with white as the fallback. |
+| `data-background` | Six-digit hex launch background for the manifest and default icon and iOS artwork. Defaults to an explicit theme option, then the original theme-color meta tag, then dark teal. |
+| `data-accent` | Six-digit hex color for install controls. Defaults to an explicit theme option or the launch color. |
 | `data-icon` | Same-origin image, preferably square and at least 512 px. Relative paths resolve from the app scope. Falls back to a linked site icon or an initial. |
 | `data-revision` | Change this when replacing the icon at the same URL to regenerate the cached PNGs. |
 | `data-description` | Short public description for the generated manifest and install dialog. |
 | `data-install-description` | Optional invitation text on dialog layouts that show it. |
 | `data-scope`, `data-worker` | Override the default script directory and adjacent worker URL. Both resolve relative to the script. The worker must be in the scope directory or an ancestor on the same origin. |
 
+The generated manifest uses `theme_color` for the browser bars and `background_color` for the launch screen. Plugin PWA sets a single unqualified `theme-color` meta tag to match the bars. Sites with an existing manifest or media-specific theme tags keep control of their own tags. For an app painted on a wrapper, gradient or image, set `data-theme` to the solid color at the screen edges.
+
 ### iOS launch images
 
 On iPhone and iPad the client generates portrait and landscape PNGs at the screen’s pixel dimensions. It adds two `apple-touch-startup-image` links with orientation media queries. This works independently of the install dialog and runtime cache. Existing launch images take precedence. No extra script, image pack or server endpoint is required.
 
-By default the artwork comes from the same-origin app icon or a linked site icon, centered on the theme color. Without a site icon, the client can read an icon and background color from a same-origin linked manifest. If no image loads, it draws the site’s initial. To use different launch artwork, add these optional settings to the same script tag.
+By default the artwork comes from the same-origin app icon or a linked site icon, centered on the launch background. Without a site icon, the client can read an icon and background color from a same-origin linked manifest. If no image loads, it draws the site’s initial. To use different launch artwork, add these optional settings to the same script tag.
 
 ```html
 <script defer src="/app/plugin-pwa.js"
@@ -144,7 +148,7 @@ The package includes the built scripts, editable source, a loopback demo and tes
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
 - The optional tests require Python Playwright and Chromium. Run `python3 tests/pages.py`, `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
-- To test an upgrade from 0.2.0, 0.3.0, 0.4.0, 0.5.0 or 0.6.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
+- To test an upgrade from 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0 or 0.6.1, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 

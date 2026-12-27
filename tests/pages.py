@@ -52,6 +52,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert page.evaluate('navigator.serviceWorker.ready.then(r=>r.scope)')==base
         manifest=page.evaluate("fetch('./manifest.webmanifest').then(r=>r.json())")
         assert manifest['start_url']==base and manifest['scope']==base,manifest
+        assert manifest['background_color']=='#17463b' and manifest['theme_color']=='#faf9f4',manifest
+        assert page.locator('meta[name="theme-color"]').get_attribute('content')==manifest['theme_color']
+        assert page.evaluate('getComputedStyle(document.documentElement).backgroundColor')=='rgb(250, 249, 244)'
+        print('PASS browser bars match the page and launch screen uses the green brand color')
         assert page.evaluate("PluginPWA.audit().then(r=>r.status)")=='pass'
         print('PASS scoped worker, generated manifest, launch URL and offline audit on nested static host')
         for name,w,h in [('narrow',320,568),('desktop',1280,800),('mobile',390,844)]:

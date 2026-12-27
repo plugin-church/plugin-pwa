@@ -50,13 +50,13 @@ namespace Elementor {
 }
 namespace PluginPWA\WordPress {
     $options=config();
-    verify($options['theme']==='#114a51' && $options['install']['color']==='#287c8a', 'Kit colors');
+    verify(!isset($options['theme']) && $options['background']==='#114a51' && $options['install']['color']==='#287c8a', 'Kit colors');
     verify($options['splash']['icon']===home_url('/horizontal.png') && $options['icon']===home_url('/square.png'), 'Separate logo and icon');
     verify(strpos(wp_json_encode($options),'never expose')===false, 'Kit data leak');
     echo "PASS Elementor kit fixture, logo, primary, accent and explicit field selection\n";
     $opts=sanitize_settings(['enabled'=>true,'path'=>'/test/app/','primary'=>'#abc','splash'=>'icon','public_start'=>true]);
     $options=config(['install'=>['color'=>'#090909']]);
-    verify($options['theme']==='#aabbcc' && $options['install']['color']==='#090909' && $options['splash']['icon']===$options['icon'], 'Overrides');
+    verify($options['background']==='#aabbcc' && $options['install']['color']==='#090909' && $options['splash']['icon']===$options['icon'], 'Overrides');
     verify($options['caching']['precache']===['./'], 'Public start');
     $rules = [['match'=>'./library-data']];
     $custom = config(['caching'=>['rules'=>$rules, 'precache'=>[]], 'install'=>['prompt'=>'off']]);

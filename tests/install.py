@@ -160,10 +160,28 @@ with preview() as (server, folder), sync_playwright() as p:
         assert page.locator('dialog[open]').count()==0
         page.close()
         print('PASS delayed native availability replaces an open guide')
+        # An existing brand meta tag supplies the launch color. The page surface
+        # can change between visits without changing the app identity or icon.
+        def colors(tab):
+            return tab.evaluate("""fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>
+                [m.theme_color,m.background_color,document.querySelector('meta[name=theme-color]').content])""")
+        template = """<!doctype html><meta name="theme-color" content="#265356">
+            <style>html{background:#eeeeee} body{background:var(--surface)}</style>
+            <script defer src="/plugin-pwa.js" data-prompt="off"></script><body></body>"""
+        (folder/'colors.html').write_text(template)
+        (folder/'dark.html').write_text(template.replace('html{','html{--surface:#24252a;'))
+        page=start(android,path='colors.html')
+        assert colors(page)==['#eeeeee','#265356','#eeeeee']
+        page.goto(base+'dark.html')
+        page.evaluate('PluginPWA.ready')
+        assert colors(page)==['#24252a','#265356','#24252a']
+        page.close()
+        print('PASS Android browser color follows root and body CSS across visits, keeping launch branding')
         (folder/'custom.webmanifest').write_text(json.dumps({'name':'Existing site','short_name':'Existing','id':'/','start_url':'/'}))
         (folder/'existing.html').write_text(demo.replace(demo[demo.index('data-pages='):demo.index('src="./plugin-pwa.js"')],'').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
         page=start(path='existing.html')
         assert page.locator('link[rel=manifest]').count()==1
+        assert page.locator('meta[name=theme-color]').get_attribute('content')=='#f6f7f2'
         assert page.evaluate('PluginPWA.ready')['manifestURL']==base+'custom.webmanifest'
         assert page.evaluate("navigator.serviceWorker.getRegistrations().then(x=>x.length)") == 0
         page.close()

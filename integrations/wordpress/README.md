@@ -21,7 +21,8 @@ The plugin serves `plugin-pwa.js` and `plugin-pwa-sw.js` under that folder, so r
 | App name | WordPress site title |
 | Install icon | WordPress site icon, then Elementor site favicon, then the client's normal site icon or initial |
 | Launch artwork | Elementor site logo, then WordPress custom logo, then the app icon. The settings page can prefer the app icon instead. |
-| Theme and launch background | Elementor primary, then the WordPress theme or custom palette, then dark teal |
+| Browser bars | Page background from CSS, or a custom `theme` override |
+| Launch background | Elementor primary, then the WordPress theme or custom palette, then dark teal |
 | Install controls | Elementor accent or secondary, then the WordPress palette or theme color |
 
 Use same-origin artwork. For best results use a 512 px square site icon and a logo with sufficient contrast against the splash background. Only the selected public fields are emitted. Raw kit settings remain on the server. The adapter looks for named palette entries, such as primary, brand, accent and secondary. A linked manifest or existing startup image keeps precedence over generated resources.

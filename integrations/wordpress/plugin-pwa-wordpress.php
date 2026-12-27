@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Plugin PWA for WordPress
  * Description: Loads Plugin PWA in a chosen site folder using WordPress and optional Elementor branding.
- * Version: 0.6.1
+ * Version: 0.6.2
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Plugin Church
@@ -13,7 +13,7 @@ namespace PluginPWA\WordPress;
 defined('ABSPATH') || exit;
 
 const OPTION = 'plugin_pwa_wordpress';
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 
 function settings() {
     return array_merge([
@@ -141,7 +141,7 @@ function config(array $overrides = []) {
     $art = $options['splash'] === 'icon' ? $brand['icon'] : $brand['logo'];
     $defaults = [
         'scope' => scope_path(), 'worker' => 'plugin-pwa-sw.js',
-        'name' => $brand['name'], 'theme' => $primary, 'background' => $primary,
+        'name' => $brand['name'], 'background' => $primary,
         'install' => ['prompt'=>$options['prompt'], 'color'=>$accent],
         'splash' => ['color'=>$primary, 'icon'=>$art ?: $brand['icon'] ?: $brand['logo']],
     ];

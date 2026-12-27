@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.6.1 · classic browser script */
+/* Plugin PWA · 0.6.2 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -16,7 +16,7 @@
         splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
         ...script.dataset
     };
-    const release = '0.6.1';
+    const release = '0.6.2';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -57,9 +57,36 @@
     function identify() {
         name = cfg.name?.trim() || meta('meta[name="application-name"]') ||
             meta('meta[property="og:site_name"]') || location.hostname;
-        const color = cfg.theme || meta('meta[name="theme-color"]');
-        tint = hashColor(color) ? color : '#20645f';
-        accent = hashColor(cfg.accent) ? cfg.accent : tint;
+        // Keep the launch artwork and controls independent of the browser bars.
+        const declared = meta('meta[name="theme-color"]');
+        tint = [cfg.background, cfg.theme, declared].find(hashColor) || '#20645f';
+        accent = [cfg.accent, cfg.theme].find(hashColor) || tint;
+    }
+
+    function pageColor() {
+        if (hashColor(cfg.theme)) return cfg.theme;
+        // Resolve CSS variables and composite translucent layers over the page canvas.
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d', {alpha:false});
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0,0,1,1);
+        for (const el of [document.documentElement,document.body]) {
+            ctx.fillStyle = getComputedStyle(el).backgroundColor;
+            ctx.fillRect(0,0,1,1);
+        }
+        return '#' + Array.from(ctx.getImageData(0,0,1,1).data.slice(0,3),
+            n=>n.toString(16).padStart(2,'0')).join('');
+    }
+
+    function syncPageColor(color) {
+        const tags = document.querySelectorAll('meta[name="theme-color"]');
+        // Media-specific colors remain under the site's control.
+        if (tags.length>1 || tags[0]?.hasAttribute('media')) return;
+        const tag = tags[0] || document.createElement('meta');
+        tag.name = 'theme-color';
+        tag.content = color;
+        if (!tags.length) document.head.append(tag);
     }
 
     function appIcon() {
@@ -100,8 +127,9 @@
     async function generate() {
         const cache = await caches.open(storageKey);
         const src = appIcon();
-        const background=hashColor(cfg.background) ? cfg.background : '#ffffff';
-        const fingerprint = JSON.stringify([name, cfg.shortName, tint, src, cfg.description, cfg.revision, background]);
+        const theme = pageColor();
+        syncPageColor(theme);
+        const fingerprint = JSON.stringify([name, cfg.shortName, tint, src, cfg.description, cfg.revision, theme]);
         const previous = await cache.match(virtual);
         const iconURLs = [192,512].map(size => new URL('plugin-pwa-' + size + '.png', base).href);
         const signature = encodeURIComponent(fingerprint);
@@ -132,7 +160,7 @@
         const manifest = {
             id:base.href, start_url:base.href, scope:base.href, name,
             short_name:cfg.shortName || name, description:cfg.description || '',
-            theme_color:tint, background_color:background, display:'standalone', icons,
+            theme_color:theme, background_color:tint, display:'standalone', icons,
             related_applications:[{platform:'webapp', url:virtual, id:base.href}]
         };
         const headers = {'Content-Type':'application/manifest+json'};

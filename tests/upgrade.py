@@ -1,4 +1,4 @@
-"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0, 0.5.0 or 0.6.0 dist directory as the first argument."""
+"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0 or 0.6.1 dist directory as the first argument."""
 import os
 import re
 import sys
@@ -21,7 +21,7 @@ with preview() as (server,folder), sync_playwright() as pw:
     deploy(old)
     (folder/'index.html').write_text("""<!doctype html><title>Library</title>
         <link rel="stylesheet" href="./core.css">
-        <script defer data-pages="./" data-prompt="off" src="./plugin-pwa.js"></script>""")
+        <script defer data-instant data-cache-version="before" data-pages="./" data-prompt="off" src="./plugin-pwa.js"></script>""")
     css = folder/'core.css'
     css.write_text('body{color:teal}')
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -39,6 +39,8 @@ with preview() as (server,folder), sync_playwright() as pw:
         assert t.evaluate('PluginPWA.cache.enabled') and not t.evaluate(is_current)
         assert t.evaluate('PluginPWA.cache.info().then(i=>i.count)')==3
         deploy(current)
+        index=folder/'index.html'
+        index.write_text(index.read_text().replace('data-cache-version="before"', 'data-cache-version="after"'))
         t.evaluate("""async () => {
             const reg = await navigator.serviceWorker.ready;
             await reg.update();
@@ -51,6 +53,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         # The first navigation waits for the activating worker to claim the scope.
         css.unlink()
         t=visit()
+        assert t.locator('script[data-cache-version]').get_attribute('data-cache-version')=='after'
         assert t.evaluate('PluginPWA.update.deferred')
         assert t.evaluate("PluginPWA.cache.info().then(i=>i.count)") == 3
         assert t.evaluate("caches.match('./plugin-pwa.js').then(r=>r.text())")==old_client
@@ -71,6 +74,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         ctx.set_offline(True)
         updated=visit()
         assert updated.evaluate(is_current) and updated.evaluate('PluginPWA.cache.enabled')
+        assert updated.evaluate('PluginPWA.cache.info().then(i=>i.version)')=='after'
         assert updated.evaluate('getComputedStyle(document.body).color')=='rgb(0, 0, 128)'
         print('PASS automatic recovery and offline restart with the new version')
     finally:

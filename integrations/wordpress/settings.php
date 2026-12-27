@@ -44,7 +44,7 @@ function settings_page() {
     ?>
     <div class="wrap">
         <h1>Plugin PWA</h1>
-        <p>Use your site identity and global colors for the install prompt and mobile launch screen.</p>
+        <p>Use your site identity and global colors for the install prompt and mobile launch screen. Browser bars follow the page background.</p>
         <form action="options.php" method="post">
             <?php settings_fields(OPTION); ?>
             <h2>App location</h2>
@@ -92,7 +92,7 @@ function settings_page() {
                         <option value="icon" <?php selected($value['splash'],'icon'); ?>>App icon</option>
                     </select>
                 </td></tr>
-                <?php foreach (['primary'=>'Theme and launch color','accent'=>'Install controls'] as $key=>$label) : ?>
+                <?php foreach (['primary'=>'Launch background','accent'=>'Install controls'] as $key=>$label) : ?>
                     <tr><th><label for="ppwa-<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?></label></th><td>
                         <span aria-hidden="true" style="display:inline-block;vertical-align:middle;width:28px;height:28px;border:1px solid #ddd;border-radius:6px;background:<?php echo esc_attr($value[$key] ?: $brand[$key]); ?>"></span>
                         <input id="ppwa-<?php echo esc_attr($key); ?>" name="plugin_pwa_wordpress[<?php echo esc_attr($key); ?>]" value="<?php echo esc_attr($value[$key]); ?>" placeholder="<?php echo esc_attr($brand[$key]); ?>" maxlength="7" size="10">

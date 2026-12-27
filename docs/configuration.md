@@ -10,8 +10,7 @@ window.PluginPWAConfig = {
   name: 'Field Notes',
   shortName: 'Notes',
   description: 'A pocket guide to local trails.',
-  theme: '#164c43',
-  background: '#ffffff',
+  background: '#164c43',
   icon: '/art/square.png',
   revision: '2',
   install: { prompt: 'auto', delay: 1600, color: '#24695c' },
@@ -32,6 +31,8 @@ window.PluginPWAConfig = {
 </script>
 <script defer src="/app/plugin-pwa.js"></script>
 ```
+
+Here `background` sets the launch screen color. Omit `theme` to match the CSS page background or specify it to override the browser bar color.
 
 Only configure features you use. `install: false` disables prompts. `splash: false` disables generated launch images. `caching: false` disables runtime caching. The configuration worker URL resolves from the app scope. Existing script attributes take precedence and retain their script-relative resolution for `data-worker` and `data-scope`. Existing linked manifests continue to define install metadata. For versioned HTML, use a matching `X-Plugin-PWA-Version` header or `data-cache-version` attribute so the worker can recognize releases before JavaScript runs.
 

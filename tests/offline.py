@@ -152,11 +152,14 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as httpd, tempfile.TemporaryDi
         assert request(page,'feed',{'credentials':'include'})[0]==0
         assert request(page,'feed?token=abc')[0]==0
         print('PASS offline landing page and bypass for unknown APIs, writes, secrets and no-store requests')
-        page.evaluate("""() => {window.updated=[];document.addEventListener('plugin-pwa:cache:update',e=>updated.push(e.detail.url));}""")
+        page.evaluate("""() => {window.updated=[];
+            document.addEventListener('plugin-pwa:cache:update',e=>updated.push(e.detail.url));
+            document.addEventListener('plugin-pwa:cache:refresh',()=>window.refreshed=true,{once:true});}""")
         state['note']=2
         state['offline']=False
         ctx.set_offline(False)
-        page.wait_for_function("updated.includes(location.origin+'/feed')")
+        # Wait for the entire reconnect batch before testing a separate revalidation.
+        page.wait_for_function("window.refreshed && updated.includes(location.origin+'/feed')")
         assert number(page,'feed')==2
         assert not page.locator('[data-pwa-offline]').is_visible()
         print('PASS reconnect refreshes saved public data and emits update events')
