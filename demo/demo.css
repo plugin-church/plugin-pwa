@@ -1,0 +1,32 @@
+*{box-sizing:border-box}
+body{margin:0;color:#163d35;background:#f6f7f2;font:16px/1.45 system-ui,sans-serif}
+.wrap{padding:clamp(26px,7vw,60px) 22px;margin:auto;max-width:520px}
+header{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:700;letter-spacing:-.6px}
+svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+header svg{color:#f6e6aa;width:42px;height:42px;padding:8px;border-radius:13px;background:#164c43}
+h1{font-size:34px;line-height:1.1;letter-spacing:-1.4px;margin:50px 0 10px}
+p{font-size:15px;color:#526b63;margin:0 0 26px}
+section{border:1px solid #dfe6df;border-radius:20px;background:white;overflow:hidden;box-shadow:0 7px 25px #23433a06}
+button,label{font:inherit;cursor:pointer;display:flex;gap:14px;align-items:center;padding:21px 17px;text-align:left;border:0;background:transparent;color:inherit;width:100%}
+button{font-weight:650;border-bottom:1px solid #e5ebe6}
+button:focus-visible{outline:2px solid #164c43;outline-offset:-4px}
+button:hover,label:hover{background:#f2f7f5}
+button svg:last-child,input{margin-left:auto}
+input{width:21px;height:21px;accent-color:#164c43;flex:none}
+small{font-size:13px;display:block;color:#587366;margin-top:3px}
+[hidden]{display:none!important}
+#installed{padding:20px;display:none}
+section:has([data-pwa-install][hidden]) #installed{display:block}
+.storage{margin-top:22px;padding:17px;display:flex;align-items:flex-start;gap:14px;background:#e5efe6;border:0;box-shadow:none}
+.storage strong{font-size:15px}
+.storage svg{margin-top:2px}
+[data-pwa-offline]{display:block;margin:0 0 16px;color:#6a4d15;font-weight:600}
+footer{margin-top:30px;color:#637970;font-size:13px}
+main:focus{outline:none}
+.row{display:flex;gap:12px;align-items:center;color:#164c43;text-decoration:none;font-weight:650;padding:16px 2px 0}
+.row span{font-size:23px}
+.row:hover{text-decoration:underline}
+ol{margin:0;padding:0 0 0 24px}
+li{padding-left:4px;margin:14px 0;color:#48625a}
+li strong{color:#163d35}
+[data-pwa-offline]{margin-top:16px}

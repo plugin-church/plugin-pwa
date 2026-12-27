@@ -3,11 +3,12 @@ const controlledAtLoad = navigator.serviceWorker?.controller?.scriptURL === work
 const settings = window.PluginPWAConfig?.caching || {};
 const requested = cfg.cache !== 'off' && settings.enabled !== false;
 const explicitCaching = !!window.PluginPWAConfig?.caching ||
-    ['cache','pages','precache','instant','assetOrigins','assetPaths'].some(k => cfg[k] !== undefined);
+    ['cache','pages','precache','instant','assetOrigins','assetPaths','prefetch','navigation',
+        'offlinePage','offlineTitle','offlineMessage','offlineRetry','offlineColor'].some(k => cfg[k] !== undefined);
 let connected = false, enabled = false, registration, staging, refreshing;
 let warming = Promise.resolve({saved:[],skipped:[]});
 const words = text => (text || '').trim().split(/\s+/).filter(Boolean);
-function askWorker(action, options = {}) {
+function askWorker(action, options = {}, timeout = 60000) {
     return new Promise((resolve,reject) => {
         const worker = navigator.serviceWorker?.controller;
         if (worker?.scriptURL !== workerURL) return reject(Error('Plugin PWA does not control this page.'));
@@ -15,7 +16,7 @@ function askWorker(action, options = {}) {
         const timer = setTimeout(() => {
             port1.close();
             reject(Error('Offline worker did not respond.'));
-        }, 60000);
+        }, timeout);
         port1.onmessage = ({data}) => {
             clearTimeout(timer);
             port1.close();
@@ -61,7 +62,12 @@ async function configureCache(generated) {
         ...words(cfg.pages).map(match=>({match,kind:'page'})),
         ...(settings.rules || [])
     ];
-    const config = {...settings, rules, virtual:generated, enabled:requested,
+    const offline = {...settings.offline};
+    for (const field of ['Page','Title','Message','Retry','Color']) {
+        if (cfg['offline'+field]) offline[field.toLowerCase()]=cfg['offline'+field];
+    }
+    const config = {...settings, rules, virtual:generated, enabled:requested,offline,
+        navigation:instantNavigation,
         instant:cfg.instant === undefined ? settings.instant : !['off','false'].includes(cfg.instant),
         assetOrigins:[...words(cfg.assetOrigins),...(settings.assetOrigins || [])],
         assetPaths:[...words(cfg.assetPaths),...(settings.assetPaths || [])],
@@ -69,18 +75,21 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol')!==3) throw Error('Waiting for the new worker.');
-    const result = await askWorker('configure',{config,...resources,protocol:3,loader:script.src});
+    if (controlledAtLoad && await askWorker('protocol',{protocol:4})!==4) throw Error('Waiting for the new worker.');
+    const policy = {config,...resources,protocol:4,loader:script.src};
+    const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;
     if (!enabled) return;
     if (result.deferred) {
-        staging = {config,...resources,protocol:3,loader:script.src};
+        staging = policy;
         emit('update:deferred',{version:config.version,failed:result.failed});
         return {saved:[], skipped:result.failed};
     }
     if (controlledAtLoad && !result.changed) resources.document=null;
-    return askWorker('start', resources);
+    const report = await askWorker('start', resources);
+    enableLinks();
+    return report;
 }
 function beginCache(generated) {
     warming = configureCache(generated).then(result => {
@@ -117,7 +126,10 @@ const updateAPI = Object.freeze({
 });
 async function retryStage() {
     const result = await askWorker('configure',staging);
-    if (!result.deferred) staging = null;
+    if (!result.deferred) {
+        staging = null;
+        enableLinks();
+    }
     return !result.deferred;
 }
 let lastRefresh = 0, hidden = document.hidden;

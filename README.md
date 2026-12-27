@@ -1,10 +1,10 @@
-# Plugin PWA · 0.3.0
+# Plugin PWA · 0.4.0
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
 [Offline guide and configuration](docs/offline.md) · [Client script](dist/plugin-pwa.js) · [Service worker](dist/plugin-pwa-sw.js)
 
-Version 0.3 adds automatic [iOS launch images](#ios-launch-images), [safer updates](docs/offline.md#updates), opt-in instant startup, automatic foreground refresh and [external image and font caching](docs/offline.md#images-and-fonts-outside-the-app).
+Version 0.4 adds [link prefetching, instant navigation and customizable offline screens](docs/navigation.md). Version 0.3 introduced automatic [iOS launch images](#ios-launch-images), [safer updates](docs/offline.md#updates), opt-in instant startup, automatic foreground refresh and [external image and font caching](docs/offline.md#images-and-fonts-outside-the-app).
 
 ## Quick start
 
@@ -21,7 +21,7 @@ The example uses `data-instant` to open previously saved public pages immediatel
 
 ## Try the demo
 
-From the extracted project folder, run `python3 preview.py` and open [the local demo](http://127.0.0.1:8080/). The preview server exposes only the demo and the two built scripts. Desktop visitors can use **Install Field Notes**. On mobile the prompt is automatic by default. Browser emulation can preview the interface. Use a real device and HTTPS for final installation checks.
+From the extracted project folder, run `python3 preview.py` and open [the local demo](http://127.0.0.1:8080/). Open the offline guide, disconnect and follow its link back to settings. The preview server exposes only the demo and the two built scripts. Desktop visitors can use **Install Field Notes**. On mobile the prompt is automatic by default. Browser emulation can preview the interface. Use a real device and HTTPS for final installation checks.
 
 ## Add it to a site
 
@@ -124,8 +124,8 @@ If another browser process, crawler or device requests a generated URL directly,
 The package includes the built scripts, editable source, a loopback demo and tests. The bundled [pwa-install component](https://github.com/khmyznikov/pwa-install) is pinned at 0.7.0. Its browser bundle and notices are included locally. No runtime CDN request is needed. Third-party notices are in `vendor/NOTICES.txt` and the built client script. Keep those notices with any redistribution.
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
-- To test an upgrade from 0.2.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py` `python3 tests/navigation.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
+- To test an upgrade from 0.2.0 or 0.3.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 

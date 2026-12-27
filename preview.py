@@ -14,7 +14,8 @@ def preview(port=0):
         folder = Path(temp)
         for f in (root/'dist').glob('*.js'):
             copyfile(f, folder/f.name)
-        copyfile(root/'demo/index.html',folder/'index.html')
+        for name in ['index.html','guide.html','demo.css','demo.js']:
+            copyfile(root/'demo'/name,folder/name)
         handler = partial(SimpleHTTPRequestHandler, directory=temp)
         with ThreadingHTTPServer(('127.0.0.1',port),handler) as server:
             yield server,folder

@@ -1,7 +1,7 @@
-/* Plugin PWA 0.3.0 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.4.0 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.3.0';
+const release = '0.4.0';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -122,12 +122,28 @@ function policy(input = {}) {
         const maxStale = duration(item.maxStale,kind === 'asset' ? 30*DAY : DAY);
         rules[key] = {kind,strategy,maxAge,maxStale,timeout:duration(item.timeout,1800)};
     }
+    const offline={};
+    for (const field of ['title','message','retry']) {
+        const text=input.offline?.[field];
+        if (typeof text==='string' && text.trim()) offline[field]=text.trim().slice(0,field==='message'?600:100);
+    }
+    if (/^#[0-9a-f]{6}$/i.test(input.offline?.color)) offline.color=input.offline.color;
+    const precache=new Set((input.precache || []).map(locationFor));
+    if (input.offline?.page) {
+        const page=locationFor(input.offline.page);
+        if (!page.startsWith(base) || new URL(page).search || (rules[page] && rules[page].kind!=='page'))
+            throw Error('Choose a public offline page in this app folder.');
+        offline.page=page;
+        rules[page] ||= {kind:'page',strategy:'network-first',maxAge:DAY,maxStale:30*DAY,timeout:1800};
+        precache.add(page);
+    }
     return {
-        ...access,release,instant:input.instant===true,enabled:input.enabled !== false, virtual:!!input.virtual,
+        ...access,release,offline,navigation:input.navigation===true,
+        instant:input.instant===true,enabled:input.enabled !== false, virtual:!!input.virtual,
         version:String(input.version || '1'), rules, assets:input.assets !== false, pages:input.pages !== false,
         maxEntries:bounded(input.maxEntries,100,500),maxBytes:bounded(input.maxBytes,25*MiB,100*MiB),
         timeout:duration(input.timeout,1800),
-        precache:[...new Set((input.precache || []).map(locationFor))]
+        precache:[...precache]
     };
 }
 
@@ -318,11 +334,33 @@ async function warm(cfg, urls, force = false) {
     return result;
 }
 
-function offlinePage() {
+async function offlinePage(cfg) {
+    const screen=cfg.offline || {};
+    if (screen.page) {
+        const copy=await read(screen.page,cfg.rules[screen.page]).catch(()=>null);
+        if (copy) {
+            // Preserve the fallback document's content restrictions on the failed URL.
+            const headers=new Headers(copy.response.headers);
+            headers.set('Cache-Control','no-store');
+            for (const name of ['Content-Length','Content-Encoding','Refresh']) headers.delete(name);
+            return new Response(copy.response.body,{status:503,headers});
+        }
+    }
+    const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    const title=escapeText(screen.title || 'This page is unavailable');
+    const color=screen.color || '#164c43';
+    const [r,g,b]=color.slice(1).match(/../g).map(v=>parseInt(v,16)/255)
+        .map(v=>v<.04045?v/12.92:((v+.055)/1.055)**2.4);
+    const ink=.2126*r+.7152*g+.0722*b>.179?'#000':'#fff';
     return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title>
-<style>body{font:16px/1.5 system-ui;margin:15vh auto;padding:24px;max-width:26rem;color:#183e3b;background:#f8faf9}h1{letter-spacing:-.04em}a{display:inline-block;padding:12px 20px;border-radius:12px;background:#164c43;color:white;text-decoration:none}</style>
-<h1>This page is unavailable</h1><p>No saved copy is available. Check your connection and try again.</p><a href="">Try again</a></html>`,
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>*{box-sizing:border-box}body{font:16px/1.55 system-ui;margin:0;display:grid;min-height:100vh;place-items:center;color:#182326;background:#fafbfb}
+main{width:min(100%,27rem);padding:28px;overflow-wrap:anywhere}svg{color:${color}}h1{font-size:1.8rem;letter-spacing:-.035em;line-height:1.15;margin:24px 0 12px}
+p{margin:0 0 24px;color:#465459}a{display:inline-block;padding:13px 24px;font-weight:600;border-radius:12px;background:${color};color:${ink};text-decoration:none}</style>
+<main><svg width="42" height="42" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none" aria-hidden="true">
+<path d="M3 3l18 18M2 8a16 16 0 0 1 3-2M9 4.8A16 16 0 0 1 22 8M5 12a11 11 0 0 1 4-2M14 10a11 11 0 0 1 5 2M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></svg>
+<h1>${title}</h1><p>${escapeText(screen.message || 'No saved copy is available. Check your connection and try again.')}</p>
+<a href="">${escapeText(screen.retry || 'Try again')}</a></main></html>`,
         {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
             'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"}});
 }
@@ -343,7 +381,7 @@ async function serve(request, cfg, rule, background) {
     }
     const force = cached?.meta.checkVersion || ['reload','no-cache'].includes(request.cache) || /no-cache/.test(request.headers.get('Cache-Control')||'');
     // Public, opt-in instant pages render the last good copy before revalidating.
-    if (cached && !force && cfg.instant && rule.kind==='page') {
+    if (cached && !force && (cfg.instant || (cfg.navigation && rule.approved)) && rule.kind==='page') {
         background(refill(url,cfg,rule));
         return cached.response;
     }
@@ -354,7 +392,7 @@ async function serve(request, cfg, rule, background) {
             return cached.response;
         }
     }
-    const fallback = () => cached?.response || (rule.kind === 'page' ? offlinePage() : Response.error());
+    const fallback = () => cached?.response || (rule.kind === 'page' ? offlinePage(cfg) : Response.error());
     const task = (async () => {
         if (rule.outside) {
             // Never persist opaque third-party bytes. Preserve ordinary online
@@ -496,13 +534,12 @@ async function prepare(cfg,paths) {
 let configurations = Promise.resolve();
 async function configure(data) {
     const prev=await configuration();
+    if (prev && data.protocol!==4) return {enabled:prev.enabled,changed:false};
     const cfg=policy(data.config);
     if (data.loader && safeURL(new URL(data.loader))) cfg.loader=data.loader;
     const priorPolicy={...prev};
     delete priorPolicy.slot;
     if (JSON.stringify(priorPolicy)===JSON.stringify(cfg)) return {enabled:cfg.enabled,changed:false};
-    // A cached v0.2 client cannot replace settings belonging to the new protocol.
-    if (prev && data.protocol!==3) return {enabled:prev.enabled,changed:false};
     const epoch=generation;
     cfg.slot=namespace+'#'+crypto.randomUUID();
     let committed=false;
@@ -534,8 +571,9 @@ async function configure(data) {
     }
 }
 
-async function command(data) {
-    if (data.action === 'protocol') return 3;
+async function command(data,background) {
+    // Keep old clients functional offline without allowing policy downgrades.
+    if (data.action === 'protocol') return data.protocol===4 ? 4 : 3;
     if (data.action === 'configure') {
         const update = configurations.then(()=>configure(data));
         configurations=update.catch(()=>{});
@@ -556,6 +594,25 @@ async function command(data) {
             entries:rows.map(({slot,...fields})=>fields)};
     }
     if (!cfg.enabled) throw Error('Offline caching is disabled.');
+    if (data.action==='prefetch' || data.action==='view') {
+        const url=new URL(data.url,base);
+        const rule=route(cfg,url);
+        if (!rule?.approved || rule.kind!=='page' || url.search || url.href===cfg.offline?.page) return null;
+        if (data.action==='prefetch') {
+            const result=await warm(cfg,[url.href]);
+            return !!result.saved.length;
+        }
+        if (!cfg.navigation) return null;
+        const active=pending.get(url.href);
+        if (active && !(await entries("get",url.href))) await active;
+        const saved=await read(url.href,rule);
+        if (!saved || saved.meta.checkVersion || saved.meta.bytes>MiB ||
+            saved.response.headers.has('Content-Security-Policy') || saved.response.headers.has('Refresh')) return null;
+        const html=await saved.response.text();
+        if (await configuration()!==cfg) return null;
+        background(refill(url.href,cfg,rule));
+        return html;
+    }
     const paths = Array.isArray(data.urls) ? data.urls.filter(x=>typeof x==='string') : [];
     if (data.action === 'start') {
         // Never prefetch an extensionless script/image as if it were a page.
@@ -578,8 +635,9 @@ async function command(data) {
 self.addEventListener('message',event => {
     const port = event.ports[0], data = event.data;
     if (!port || data?.pluginPWA !== 1 || !event.source?.url?.startsWith(base)) return;
-    event.waitUntil(command(data).then(
+    const jobs=[];
+    event.waitUntil(command(data,job=>jobs.push(job.catch(()=>{}))).then(
         value=>port.postMessage({value}),
         error=>port.postMessage({error:error.message})
-    ));
+    ).then(()=>Promise.all(jobs)));
 });

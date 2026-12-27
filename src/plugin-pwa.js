@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.3.0 · classic browser script */
+/* Plugin PWA · 0.4.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -123,6 +123,7 @@
     }
 
     /*::cache::*/
+    /*::navigation::*/
 
     async function attachManifest() {
         const existing = linkedManifest()?.href;
@@ -263,6 +264,7 @@
     async function init() {
         await domReady;
         identify();
+        captureShell();
         generateSplash().then(resolveSplash,()=>resolveSplash(false));
         connectionChanged();
         updateControls();
@@ -314,7 +316,7 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
+        ready, prefetch, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
         get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });

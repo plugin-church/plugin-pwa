@@ -6,40 +6,16 @@
 <meta name="application-name" content="Field Notes">
 <meta name="theme-color" content="#164c43">
 <title>Field Notes · App settings</title>
-<script defer data-pages="./" data-instant src="./plugin-pwa.js" data-description="A pocket guide to the outdoors." data-install-description="Add Field Notes to your home screen to open it in one tap." data-delay="1600"></script>
-<style>
-*{box-sizing:border-box}
-body{margin:0;color:#163d35;background:#f6f7f2;font:16px/1.45 system-ui,sans-serif}
-main{padding:clamp(26px,7vw,60px) 22px;margin:auto;max-width:520px}
-header{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:700;letter-spacing:-.6px}
-svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-header svg{color:#f6e6aa;width:42px;height:42px;padding:8px;border-radius:13px;background:#164c43}
-h1{font-size:34px;line-height:1.1;letter-spacing:-1.4px;margin:50px 0 10px}
-p{font-size:15px;color:#526b63;margin:0 0 26px}
-section{border:1px solid #dfe6df;border-radius:20px;background:white;overflow:hidden;box-shadow:0 7px 25px #23433a06}
-button,label{font:inherit;cursor:pointer;display:flex;gap:14px;align-items:center;padding:21px 17px;text-align:left;border:0;background:transparent;color:inherit;width:100%}
-button{font-weight:650;border-bottom:1px solid #e5ebe6}
-button:focus-visible{outline:2px solid #164c43;outline-offset:-4px}
-button:hover,label:hover{background:#f2f7f5}
-button svg:last-child,input{margin-left:auto}
-input{width:21px;height:21px;accent-color:#164c43;flex:none}
-small{font-size:13px;display:block;color:#587366;margin-top:3px}
-[hidden]{display:none!important}
-#installed{padding:20px;display:none}
-section:has([data-pwa-install][hidden]) #installed{display:block}
-.storage{margin-top:22px;padding:17px;display:flex;align-items:flex-start;gap:14px;background:#e5efe6;border:0;box-shadow:none}
-.storage strong{font-size:15px}
-.storage svg{margin-top:2px}
-[data-pwa-offline]{display:block;margin:0 0 16px;color:#6a4d15;font-weight:600}
-footer{margin-top:30px;color:#637970;font-size:13px}
-</style>
+<script defer data-pages="./ ./guide.html" data-instant data-prefetch="intent" data-navigation="instant" data-offline-title="You’re off the trail" data-offline-color="#164c43" src="./plugin-pwa.js" data-description="A pocket guide to the outdoors." data-install-description="Add Field Notes to your home screen to open it in one tap." data-delay="1600"></script>
+<link rel="stylesheet" href="./demo.css">
 </head>
 <body>
-<main>
+<div class="wrap">
 <header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 19 7-14 4 9 3-6 6 11M2 19h20M6 11l3 1 2-2"/></svg>Field Notes</header>
+<span data-pwa-offline hidden role="status">You’re offline</span>
+<main data-pwa-view="notes">
 <h1>App settings</h1>
 <p>Keep your pocket guide within reach.</p>
-<span data-pwa-offline hidden role="status">You’re offline</span>
 <section>
 <button type="button" data-pwa-install aria-haspopup="dialog">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -53,36 +29,14 @@ Install Field Notes
 </label>
 <div id="installed" role="status">Field Notes is installed.</div>
 </section>
+<a class="row" href="./guide.html">Read the offline guide <span aria-hidden="true">→</span></a>
+</main>
 <section class="storage">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H5a4 4 0 0 1-1-8 7 7 0 0 1 13.5-1A4.5 4.5 0 0 1 19 18h-2M9 16l2 2 4-5"/></svg>
 <div role="status"><strong id="state">Checking offline access…</strong><small id="tip"></small></div>
 </section>
 <footer>Plugin PWA · Standalone demo</footer>
-</main>
-<script>
-document.addEventListener('DOMContentLoaded', async () => {
-    const state = document.querySelector('#state');
-    const tip = document.querySelector('#tip');
-    try {
-        const cache = PluginPWA.cache;
-        await cache.ready;
-        const {entries} = await cache.info();
-        const root = new URL('./', location.href).href;
-        if (![root, root+'plugin-pwa.js'].every(url => entries.some(row=>row.url===url))) throw Error();
-        state.textContent = 'Available offline';
-        function updateHint() {
-            tip.textContent = navigator.onLine
-                ? 'Try switching to airplane mode and reopening this page.'
-                : 'This page opened from a copy saved on your device.';
-        }
-        updateHint();
-        window.addEventListener('online', updateHint);
-        window.addEventListener('offline', updateHint);
-    } catch {
-        state.textContent = 'No saved copy yet';
-        tip.textContent = 'Open this demo online at its folder URL to save a copy.';
-    }
-});
-</script>
+</div>
+<script src="./demo.js"></script>
 </body>
 </html>

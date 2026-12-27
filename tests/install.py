@@ -19,6 +19,8 @@ with preview() as (server, folder), sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-proxy-server'])
     demo = (folder/'index.html').read_text().replace('data-delay="1600"','data-delay="760"')
     (folder/'index.html').write_text(demo)
+    guide=folder/'guide.html'
+    guide.write_text(guide.read_text().replace('data-delay="1600"', 'data-delay="760"'))
     def start(agent=ios,init='',path='',width=390):
         tab = browser.new_page(viewport={'width':width,'height':844},has_touch=True,is_mobile=bool(agent),user_agent=agent)
         tab.set_default_timeout(5200)
@@ -111,7 +113,15 @@ with preview() as (server, folder), sync_playwright() as p:
         page = start(None)
         no_offer(page)
         page.get_by_text('Available offline').wait_for()
+        page.evaluate('window.retained=true')
+        assert page.evaluate("PluginPWA.prefetch('guide.html')")
+        page.locator('a.row').click()
+        page.wait_for_function("document.title.endsWith('Offline guide')")
+        assert page.evaluate('window.retained')
         page.context.set_offline(True)
+        page.locator('a.row').click()
+        page.wait_for_function("document.title.endsWith('App settings')")
+        assert page.evaluate('window.retained')
         page.reload()
         page.get_by_text('You’re offline').wait_for()
         page.get_by_text('Available offline').wait_for()
@@ -130,7 +140,7 @@ with preview() as (server, folder), sync_playwright() as p:
         print('PASS manual and disabled modes')
         sub = folder/'reader'
         sub.mkdir()
-        for part in ['plugin-pwa.js','plugin-pwa-sw.js']:
+        for part in ['plugin-pwa.js','plugin-pwa-sw.js','demo.css','demo.js']:
             shutil.copyfile(folder/part,sub/part)
         (sub/'index.html').write_text(demo.replace('Field Notes','Town Library'))
         page=start(ios,path='reader/')
@@ -151,7 +161,7 @@ with preview() as (server, folder), sync_playwright() as p:
         page.close()
         print('PASS delayed native availability replaces an open guide')
         (folder/'custom.webmanifest').write_text(json.dumps({'name':'Existing site','short_name':'Existing','id':'/','start_url':'/'}))
-        (folder/'existing.html').write_text(demo.replace('data-pages="./" data-instant','').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
+        (folder/'existing.html').write_text(demo.replace(demo[demo.index('data-pages='):demo.index('src="./plugin-pwa.js"')],'').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
         page=start(path='existing.html')
         assert page.locator('link[rel=manifest]').count()==1
         assert page.evaluate('PluginPWA.ready')['manifestURL']==base+'custom.webmanifest'
