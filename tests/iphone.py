@@ -69,7 +69,7 @@ with sync_playwright() as p:
                 assert sheet.locator('.target').evaluate_all('''targets=>{
                     const styles=targets.map(el=>getComputedStyle(el, '::after'));
                     return targets.length===4 && targets[2].classList.contains('sample')
-                        && styles.every(s=>s.border===styles[0].border && parseFloat(s.borderWidth)>=4
+                        && styles.every(s=>s.border===styles[0].border && s.borderWidth==='3px'
                             && s.borderColor==='rgb(255, 218, 0)' && s.borderStyle==='solid');
                 }''')
                 assert sheet.locator('.views').evaluate('''e=>{
@@ -123,15 +123,18 @@ with sync_playwright() as p:
                     const [animation]=e.getAnimations();
                     if (!animation) return false;
                     animation.pause();
-                    animation.currentTime=0;
+                    const {duration,iterations}=animation.effect.getTiming();
+                    if (iterations!==Infinity || duration<2000) return false;
+                    // Someone who reads the steps first should still see the arrow moving.
+                    animation.currentTime=duration*10;
                     const start=e.getBoundingClientRect();
-                    animation.currentTime=animation.effect.getTiming().duration/2;
+                    animation.currentTime+=duration/2;
                     const peak=e.getBoundingClientRect();
-                    return Math.abs(start.left-peak.left)<1 && start.top-peak.top>2 && start.top-peak.top<=8
-                        && animation.effect.getComputedTiming().endTime<=5000;
+                    return Math.abs(start.left-peak.left)<1 && start.top-peak.top>2 && start.top-peak.top<=8;
                 }''')
                 t.emulate_media(reduced_motion='reduce')
                 t.wait_for_function("matchMedia('(prefers-reduced-motion: reduce)').matches")
+                assert arrow.evaluate('e=>!e.getAnimations().length')
             sheet.locator('.missing').click()
             assert sheet.locator('.phone').get_attribute('data-menu') == menu
             assert abs(arrow_x()-{'page':84,'more':350,'bar':195}[menu])<2

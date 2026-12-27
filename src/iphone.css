@@ -32,7 +32,7 @@
 .phone .sample.actions{display:grid;grid-template-columns:.8fr 1fr 1.2fr 1fr;gap:0;align-items:start;padding:9px 7px 8px 2px;background:#f7f7f9;font-size:clamp(11px,3.2vw,14px);line-height:1.15;text-align:center;letter-spacing:-.02em}
 .phone .actions .safari-icon{display:block;margin:0 auto 6px;width:clamp(44px,15vw,66px);height:auto;aspect-ratio:1;padding:clamp(12px,4.1vw,18px);border-radius:50%;background:#e4e4e7;stroke-width:1.6}
 .phone .target{position:relative}
-.phone .target::after{content:"";position:absolute;inset:0;border:5px solid var(--highlight);border-radius:12px;box-shadow:0 0 0 1px #a27402,inset 0 0 0 1px #a27402;pointer-events:none}
+.phone .target::after{content:"";position:absolute;inset:0;border:3px solid var(--highlight);border-radius:12px;box-shadow:0 0 0 1px #a27402;pointer-events:none}
 .phone .view-more::after{inset:-7px -5px -7px -4px}
 .phone .confirm b::after{inset:-6px}
 .phone .actions .view-more svg{stroke-width:2.2}
@@ -56,11 +56,12 @@
 .phone-help{flex:none;text-align:center}
 .phone .rotate{padding:8px var(--sheet-pad) max(8px,env(safe-area-inset-bottom));font-size:16px}
 .phone .cue{position:relative;padding:6px 0 max(2px,env(safe-area-inset-bottom))}
-.phone .cue svg{display:block;position:relative;left:50%;transform:translateX(-50%);color:var(--highlight);pointer-events:none}
+/* Cap lightness so even a white theme color stays visible on the sheet. */
+.phone .cue svg{display:block;position:relative;left:50%;transform:translateX(-50%);color:var(--ink);color:oklch(from var(--teal) min(l,.55) c h);pointer-events:none}
 .phone[data-menu=more] .cue svg{left:calc(100% - 40px)}
 .phone[data-menu=page] .cue svg{left:84px}
 @media(prefers-reduced-motion:no-preference){
- .phone .cue svg{animation:point 1.6s ease-in-out 3}
+ .phone .cue svg{animation:point 2.4s ease-in-out infinite}
  @keyframes point{50%{transform:translate(-50%,-6px)}}
 }
 @media(max-width:350px){

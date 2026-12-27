@@ -60,7 +60,7 @@ function showIPhone(trigger) {
             </div>
             <div class="cue">
                 <span>Tap Share</span>
-                <svg aria-hidden="true" width="60" height="60" viewBox="0 0 60 60"><path d="M21 4h18v24h15L30 56 6 28h15Z" fill="currentColor" stroke="#10484e" stroke-width="3" stroke-linejoin="round"/></svg>
+                <svg aria-hidden="true" width="60" height="60" viewBox="0 0 24 24"><path d="M12 3v18m-8-8 8 8 8-8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
             <div class="rotate">Turn your iPhone upright.</div>
         </div>`;
