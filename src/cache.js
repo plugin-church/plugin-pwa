@@ -2,9 +2,9 @@
 const controlledAtLoad = navigator.serviceWorker?.controller?.scriptURL === workerURL;
 const settings = window.PluginPWAConfig?.caching || {};
 const requested = cfg.cache !== 'off' && settings.enabled !== false;
-const explicitCaching = cfg.cache !== undefined || !!window.PluginPWAConfig?.caching ||
-    cfg.pages !== undefined || cfg.precache !== undefined;
-let connected = false, enabled = false;
+const explicitCaching = !!window.PluginPWAConfig?.caching ||
+    ['cache','pages','precache','instant','assetOrigins','assetPaths'].some(k => cfg[k] !== undefined);
+let connected = false, enabled = false, registration, staging, refreshing;
 let warming = Promise.resolve({saved:[],skipped:[]});
 const words = text => (text || '').trim().split(/\s+/).filter(Boolean);
 function askWorker(action, options = {}) {
@@ -15,7 +15,7 @@ function askWorker(action, options = {}) {
         const timer = setTimeout(() => {
             port1.close();
             reject(Error('Offline worker did not respond.'));
-        }, action === 'configure' ? 4000 : 60000);
+        }, 60000);
         port1.onmessage = ({data}) => {
             clearTimeout(timer);
             port1.close();
@@ -29,33 +29,70 @@ function warning(error) {
     console.warn('[Plugin PWA]',error.message);
     emit('warning',{message:error.message});
 }
+function observeWorker(reg) {
+    registration=reg;
+    const announce = () => {
+        if (reg.waiting && navigator.serviceWorker.controller)
+            emit('update:available',{worker:reg.waiting.scriptURL});
+    };
+    function observeInstalling() {
+        const installing = reg.installing;
+        installing?.addEventListener('statechange', () => {
+            if (installing.state==='installed') announce();
+            if (installing.state==='activated') emit('update:active',{worker:installing.scriptURL});
+        });
+    }
+    reg.addEventListener('updatefound',observeInstalling);
+    observeInstalling();
+    announce();
+}
+function initialResources() {
+    const urls = [script.src], critical = [script.src];
+    for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
+        if (el.loading === 'lazy') continue;
+        const url = el.currentSrc || el.src || el.href;
+        if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.push(url);
+        if (urls.length < 48) urls.push(url);
+    }
+    return {urls,critical,document:location.href.split('#')[0]};
+}
 async function configureCache(generated) {
     const rules = [
         ...words(cfg.pages).map(match=>({match,kind:'page'})),
         ...(settings.rules || [])
     ];
     const config = {...settings, rules, virtual:generated, enabled:requested,
+        instant:cfg.instant === undefined ? settings.instant : !['off','false'].includes(cfg.instant),
+        assetOrigins:[...words(cfg.assetOrigins),...(settings.assetOrigins || [])],
+        assetPaths:[...words(cfg.assetPaths),...(settings.assetPaths || [])],
         version:cfg.cacheVersion || settings.version,
         precache:[...words(cfg.precache),...(settings.precache || [])]};
-    const result = await askWorker('configure',{config});
+    const resources = initialResources();
+    // An older worker must never receive a policy change it would apply destructively.
+    if (controlledAtLoad && await askWorker('protocol')!==3) throw Error('Waiting for the new worker.');
+    const result = await askWorker('configure',{config,...resources,protocol:3,loader:script.src});
     connected = true;
     enabled = result.enabled;
     if (!enabled) return;
-    // The initial page and its critical assets may have loaded before clients.claim().
-    const urls = [script.src];
-    const firstPage = !controlledAtLoad || result.changed;
-    for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
-        if (el.loading !== 'lazy' && urls.length < 48) urls.push(el.currentSrc || el.src || el.href);
+    if (result.deferred) {
+        staging = {config,...resources,protocol:3,loader:script.src};
+        emit('update:deferred',{version:config.version,failed:result.failed});
+        return {saved:[], skipped:result.failed};
     }
-    warming = askWorker('start',{urls, document:firstPage ? location.href.split('#')[0] : null}).then(result => {
-        emit('cache:ready',result);
-        return result;
-    }).catch(error=>{warning(error);return {saved:[],skipped:urls};});
+    if (controlledAtLoad && !result.changed) resources.document=null;
+    return askWorker('start', resources);
+}
+function beginCache(generated) {
+    warming = configureCache(generated).then(result => {
+        const report = result || {saved:[],skipped:[]};
+        emit('cache:ready',report);
+        return report;
+    }).catch(error=>{warning(error);return {saved:[],skipped:[]};});
 }
 async function requestCache(action, urls = []) {
     await ready;
+    await warming;
     if (!connected) throw Error('This page is not using the Plugin PWA worker.');
-    if (action === 'clear') await warming;
     return askWorker(action,{urls:Array.isArray(urls) ? urls : [urls]});
 }
 const cacheAPI = Object.freeze({
@@ -66,17 +103,52 @@ const cacheAPI = Object.freeze({
     precache:urls=>requestCache('precache',urls),
     refresh:urls=>requestCache('refresh',urls)
 });
+const updateAPI = Object.freeze({
+    get waiting(){return !!registration?.waiting;},
+    get deferred(){return !!staging;},
+    async check() {
+        await ready;
+        await warming;
+        if (!registration) return false;
+        await registration.update();
+        if (staging) await retryStage();
+        return !!registration.waiting;
+    }
+});
+async function retryStage() {
+    const result = await askWorker('configure',staging);
+    if (!result.deferred) staging = null;
+    return !result.deferred;
+}
+let lastRefresh = 0, hidden = document.hidden;
+const cooldown = Number.isFinite(settings.foregroundInterval) ? Math.max(0,settings.foregroundInterval) : 30000;
+function synchronize(reason) {
+    if (!navigator.onLine || refreshing || !enabled) return;
+    if (reason === 'foreground' && (settings.foreground === false || Date.now()-lastRefresh < cooldown)) return;
+    lastRefresh = Date.now();
+    refreshing = (async () => {
+        await warming;
+        if (staging) { await retryStage(); return; }
+        const result = await requestCache('refresh');
+        emit('cache:refresh',{reason,...result});
+    })().catch(warning).finally(()=>{refreshing=null;});
+}
 function connectionChanged(event) {
     const online = navigator.onLine;
     document.querySelectorAll('[data-pwa-offline]').forEach(el=>{el.hidden=online;});
     if (!event) return;
     emit(online?'online':'offline',{online});
-    if (online && enabled) cacheAPI.refresh().catch(warning);
+    if (online) synchronize('online');
 }
 navigator.serviceWorker?.addEventListener('message',event => {
     if (event.source !== navigator.serviceWorker.controller || event.source?.scriptURL !== workerURL ||
-        event.data?.pluginPWA !== 1 || event.data.type !== 'cache:update') return;
-    emit('cache:update',event.data.detail);
+        event.data?.pluginPWA !== 1 || !['cache:update','update:available','update:applied'].includes(event.data.type)) return;
+    emit(event.data.type,event.data.detail);
 });
 window.addEventListener('offline',connectionChanged);
 window.addEventListener('online',connectionChanged);
+document.addEventListener('visibilitychange',()=>{
+    if (hidden && !document.hidden) synchronize('foreground');
+    hidden=document.hidden;
+});
+window.addEventListener('pageshow',event=>{if (event.persisted) synchronize('foreground');});

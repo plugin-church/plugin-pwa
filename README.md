@@ -1,19 +1,23 @@
-# Plugin PWA · 0.2.0
+# Plugin PWA · 0.3.0
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
 [Offline guide and configuration](docs/offline.md) · [Client script](dist/plugin-pwa.js) · [Service worker](dist/plugin-pwa-sw.js)
+
+Version 0.3 adds automatic [iOS launch images](#ios-launch-images), [safer updates](docs/offline.md#updates), opt-in instant startup, automatic foreground refresh and [external image and font caching](docs/offline.md#images-and-fonts-outside-the-app).
 
 ## Quick start
 
 Copy the two files from `dist/` into the site's public root over HTTPS. On a public static homepage use the following markup.
 
 ```html
-<script defer src="/plugin-pwa.js" data-pages="./"></script>
+<script defer src="/plugin-pwa.js" data-pages="./" data-instant></script>
 <p hidden data-pwa-offline role="status">You’re offline.</p>
 ```
 
 Leave out `data-pages` if the server already marks public HTML with `Cache-Control: public`. Only opt in pages that are safe for everyone. Public assets are cached automatically. Existing `fetch()` calls can use [exact public JSON rules](docs/offline.md#public-apis-and-custom-rules). Private and no-store responses remain excluded. There is no offline form submission or media downloading.
+
+The example uses `data-instant` to open previously saved public pages immediately and refresh them in the background. Omit it if navigation should check the server first. Pages and public data refresh when visitors return to the app. The library leaves the visible page in place.
 
 ## Try the demo
 
@@ -57,6 +61,24 @@ For an app at `/app/`, put both files in that directory and use `src="/app/plugi
 | `data-description` | Short public description for the generated manifest and install dialog. |
 | `data-install-description` | Optional invitation text on dialog layouts that show it. |
 | `data-scope`, `data-worker` | Override the default script directory and adjacent worker URL. Both resolve relative to the script. The worker must be in the scope directory or an ancestor on the same origin. |
+
+### iOS launch images
+
+On iPhone and iPad the client generates portrait and landscape PNGs at the screen’s pixel dimensions. It adds two `apple-touch-startup-image` links with orientation media queries. This works independently of the install dialog and runtime cache. Existing launch images take precedence. No extra script, image pack or server endpoint is required.
+
+By default the artwork comes from the same-origin app icon or a linked site icon, centered on the theme color. Without a site icon, the client can read an icon and background color from a same-origin linked manifest. If no image loads, it draws the site’s initial. To use different launch artwork, add these optional settings to the same script tag.
+
+```html
+<script defer src="/app/plugin-pwa.js"
+        data-splash-icon="/images/launch-mark.png"
+        data-splash-color="#164c43"
+        data-splash-size="144"></script>
+```
+
+- Use a same-origin image and a six-digit hex color. The artwork fits inside a square whose side defaults to 144 CSS pixels, adjustable from 32 to 320. The original proportions are preserved.
+- The client reuses saved PNGs from local storage when available. Changes in screen size, pixel density, name, icon URL or theme trigger regeneration. Change `data-revision` when replacing artwork or manifest settings at the same URL. Generation still works if storage is blocked.
+- Use `data-splash="off"` to disable generation. `await PluginPWA.splash.ready` returns true if the client supplied launch links. A strict content security policy must allow the image sources and PNG data URLs. This result cannot confirm which image the OS displays.
+- For a site with an existing generator, run only one. Verify both orientations with a new Home Screen installation on real hardware before rollout.
 
 ### Optional controls
 
@@ -102,8 +124,9 @@ If another browser process, crawler or device requests a generated URL directly,
 The package includes the built scripts, editable source, a loopback demo and tests. The bundled [pwa-install component](https://github.com/khmyznikov/pwa-install) is pinned at 0.7.0. Its browser bundle and notices are included locally. No runtime CDN request is needed. Third-party notices are in `vendor/NOTICES.txt` and the built client script. Keep those notices with any redistribution.
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py` and `python3 tests/offline.py`. To choose a local browser binary, set `CHROMIUM` to its absolute path.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
+- To test an upgrade from 0.2.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 
-Automated tests exercise Chromium with simulated mobile environments. They do not confirm native mobile installation or subsequent operating-system updates.
+Automated tests simulate mobile screens and inspect decoded PNGs, browser storage and real service workers. Native installation and startup still need a device check.

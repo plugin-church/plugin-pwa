@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.2.0 · classic browser script */
+/* Plugin PWA · 0.3.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -67,6 +67,17 @@
         } catch {}
     }
 
+    function drawInitial(ctx,size,color,x,y) {
+        const [r,g,b] = color.slice(1).match(/../g).map(v=>parseInt(v,16));
+        ctx.fillStyle = r*.299 + g*.587 + b*.114 > 154 ? '#142129' : '#fff';
+        ctx.font = 'bold ' + Math.round(size * .62) + 'px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Array.from(name)[0].toUpperCase(), x, y, size*.8);
+    }
+
+    /*::splash::*/
+
     // No private page text or markup goes into the manifest.
     async function generate() {
         const cache = await caches.open(storageKey);
@@ -91,12 +102,7 @@
                 const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
                 ctx.drawImage(image, (size-w)/2, (size-h)/2, w, h);
             } else {
-                const [r,g,b] = tint.slice(1).match(/../g).map(v=>parseInt(v,16));
-                ctx.fillStyle = r*.299 + g*.587 + b*.114 > 154 ? '#142129' : '#fff';
-                ctx.font = 'bold ' + Math.round(size * .62) + 'px system-ui';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(Array.from(name)[0].toUpperCase(), size/2, size/2, size*.8);
+                drawInitial(ctx,size,tint,size/2,size/2);
             }
             const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
             if (!png) throw new Error('Unable to draw an app icon.');
@@ -135,7 +141,7 @@
                 throw new Error('Another app already uses this scope. Keeping its service worker.');
         }
         if (!existing) await generate();
-        await sw.register(workerURL, {scope:base.href});
+        observeWorker(await sw.register(workerURL, {scope:base.href,updateViaCache:'none'}));
         if (sw.controller?.scriptURL !== workerURL) {
             await new Promise((resolve,reject) => {
                 function finish() {
@@ -150,9 +156,7 @@
                 changed();
             });
         }
-        try {
-            await configureCache(!existing);
-        } catch (error) { warning(error); }
+        beginCache(!existing);
         if (linkedManifest()) return linkedManifest().href;
         const link = document.createElement('link');
         link.rel = 'manifest';
@@ -259,6 +263,7 @@
     async function init() {
         await domReady;
         identify();
+        generateSplash().then(resolveSplash,()=>resolveSplash(false));
         connectionChanged();
         updateControls();
         try {
@@ -283,7 +288,11 @@
         updateControls();
         if (mode === 'auto' && mobile && manifestURL && !installed()) {
             const delay = cfg.delay === undefined ? 1600 : Math.max(0, Number(cfg.delay) || 0);
-            setTimeout(() => {autoReady = true; tryAuto();},delay);
+            setTimeout(async () => {
+                await splashReady;
+                autoReady = true;
+                tryAuto();
+            },delay);
         }
         return {manifestURL:manifestURL || null};
     }
@@ -305,7 +314,8 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, cache:cacheAPI, get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
+        ready, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
+        get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });
 })();

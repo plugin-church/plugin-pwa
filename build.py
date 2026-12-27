@@ -9,6 +9,7 @@ out.mkdir(exist_ok=True)
 read = lambda name: (root/name).read_text(encoding='utf-8').strip()
 vendor = read('vendor/pwa-install-0.7.0.js').split('//# sourceMappingURL=')[0]
 src = read('src/plugin-pwa.js')
+src = src.replace('/*::splash::*/', read('src/splash.js'))
 src = src.replace('/*::cache::*/', read('src/cache.js'))
 src = src.replace('/*::installer::*/', vendor)
 src = src.replace('/*::guide::*/', read('src/guide.js'))

@@ -1,0 +1,69 @@
+"""Optional compatibility check. Pass the 0.2.0 dist directory as the first argument."""
+import os
+import sys
+import threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from preview import preview
+
+old = Path(sys.argv[1])
+current = Path(__file__).resolve().parents[1]/'dist'
+with preview() as (server,folder), sync_playwright() as pw:
+    def deploy(source):
+        for script in ['plugin-pwa.js','plugin-pwa-sw.js']:
+            (folder/script).write_bytes((source/script).read_bytes())
+            if source == old: os.utime(folder/script, (1000000000,1000000000))
+    deploy(old)
+    (folder/'index.html').write_text("""<!doctype html><title>Library</title>
+        <link rel="stylesheet" href="./core.css">
+        <script defer data-pages="./" data-prompt="off" src="./plugin-pwa.js"></script>""")
+    css = folder/'core.css'
+    css.write_text('body{color:teal}')
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    base='http://127.0.0.1:'+str(server.server_port)+'/'
+    browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
+    ctx=browser.new_context()
+    ctx.set_default_timeout(9000)
+    def visit():
+        t=ctx.new_page()
+        t.goto(base)
+        t.evaluate('PluginPWA.cache.ready')
+        return t
+    try:
+        t=visit()
+        assert t.evaluate('!PluginPWA.update && PluginPWA.cache.enabled')
+        assert t.evaluate('PluginPWA.cache.info().then(i=>i.count)')==3
+        deploy(current)
+        t.evaluate("""async () => {
+            const reg = await navigator.serviceWorker.ready;
+            await reg.update();
+        }""")
+        t.wait_for_function('navigator.serviceWorker.ready.then(reg=>!!reg.waiting)')
+        assert t.evaluate('!PluginPWA.update')
+        print('PASS worker update waits for the previous window to close')
+        ctx.new_page()  # Keep the browser open without another controlled page.
+        t.close()
+        # The first navigation waits for the activating worker to claim the scope.
+        css.unlink()
+        t=visit()
+        assert t.evaluate('PluginPWA.update.deferred')
+        assert t.evaluate("PluginPWA.cache.info().then(i=>i.count)") == 3
+        assert t.evaluate("caches.match('./plugin-pwa.js').then(r=>r.text()).then(js=>js.includes('0.2.0 · classic'))")
+        print('PASS migration preserves the 0.2.0 loader and cached page on failed dependency')
+        ctx.set_offline(True)
+        offline=visit()
+        assert offline.title()=='Library' and offline.evaluate('!PluginPWA.update')
+        assert offline.evaluate('getComputedStyle(document.body).color')=='rgb(0, 128, 128)'
+        offline.close()
+        css.write_text('body{color:navy}')
+        ctx.set_offline(False)
+        t.wait_for_function('!PluginPWA.update.deferred')
+        ctx.set_offline(True)
+        updated=visit()
+        assert updated.evaluate('!!PluginPWA.splash && PluginPWA.cache.enabled')
+        assert updated.evaluate('getComputedStyle(document.body).color')=='rgb(0, 0, 128)'
+        print('PASS automatic recovery and offline restart with version 0.3.0')
+    finally:
+        browser.close()
+        server.shutdown()

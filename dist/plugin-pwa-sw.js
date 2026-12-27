@@ -1,6 +1,7 @@
-/* Plugin PWA 0.2.0 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.3.0 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
+const release = '0.3.0';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -61,28 +62,59 @@ const strategies = ['cache-first','network-first','stale-while-revalidate'];
 const extensions = /\.(?:css|m?js|woff2?|ttf|otf|png|jpe?g|webp|gif|avif|svg|ico)$/i;
 const assetDestinations = new Set(['image','font','script','style']);
 const denied = /(?:^|\/)(?:wp-admin|wp-login\.php|wp-cron\.php|xmlrpc\.php|admin|sign-?in|sign-?out|login|logout|register|auth|oauth2?|account|my-account|profile|password|reset-password|private|cart|checkout|orders?|payment|billing|donate|give|forms?|preview|users?|session|token)(?:\/|\.|$)/i;
-function safeURL(url) {
-    if (!url.href.startsWith(base) || url.username || url.password || url.hash ||
-        resources.has(url.href) || url.pathname === self.location.pathname) return false;
+const imageFile = /\.(?:png|jpe?g|gif|webp|svg|avif|ico)$/i;
+const fontFile = /\.(?:woff2?|ttf|otf)$/i;
+function assetOrigin(value) {
+    const url = new URL(value);
+    const loopback = url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if ((url.protocol !== 'https:' && !loopback) || url.username || url.password || url.pathname !== '/' ||
+        url.search || url.hash || url.origin === self.location.origin) throw Error('Provide an exact external HTTPS origin.');
+    return url.origin;
+}
+function assetFolder(value) {
+    const url = new URL(value,base);
+    if (url.origin !== self.location.origin || url.pathname === '/' || url.username || url.password ||
+        url.search || url.hash || !url.pathname.endsWith('/')) throw Error('Use a same-site asset directory ending in /.');
+    return url.pathname;
+}
+function outsideKind(url,cfg) {
+    if (url.href.startsWith(base)) return;
+    const allowed = url.origin === self.location.origin
+        ? cfg.assetPaths?.some(folder=>url.pathname.startsWith(folder))
+        : cfg.assetOrigins?.includes(url.origin);
+    if (!allowed) return;
+    if (imageFile.test(url.pathname)) return 'image';
+    if (fontFile.test(url.pathname)) return 'font';
+    if (url.origin === 'https://fonts.googleapis.com' && /^\/css2?$/.test(url.pathname) &&
+        [...url.searchParams].every(([k,v])=>['family','display','subset'].includes(k) && v.length<=500))
+        return 'style';
+}
+function safeURL(url, outside) {
+    if ((!url.href.startsWith(base) && !outside) || url.username || url.password || url.hash ||
+        resources.has(url.href) || (url.origin===self.location.origin && url.pathname===self.location.pathname)) return false;
     let path;
     try { path = decodeURIComponent(url.pathname); } catch { return false; }
     if (denied.test(path) || /[%\\;]|\/\./.test(path)) return false;
-    if (!url.search) return true;
-    // Preserve exact version keys and reject signed, personalized and tracking URLs.
+    if (!url.search || outside==='style') return true;
     return extensions.test(path) && [...url.searchParams].every(([k,v]) =>
         /^(v|ver|version|hash)$/.test(k) && /^[a-z0-9_.-]{1,80}$/i.test(v));
 }
-function locationFor(path) {
-    const url = new URL(path,base);
-    if (!safeURL(url)) throw Error('URL excluded or outside this app. Use a public path inside its scope.');
-    return url.href;
-}
 function policy(input = {}) {
+    const access = {
+        assetOrigins:[...new Set((input.assetOrigins||[]).map(assetOrigin))],
+        assetPaths:[...new Set((input.assetPaths||[]).map(assetFolder))]
+    };
+    function locationFor(path) {
+        const url = new URL(path,base);
+        if (!safeURL(url,outsideKind(url,access))) throw Error('URL excluded or outside the public asset allowlist.');
+        return url.href;
+    }
     const rules = {};
     for (const item of input.rules || []) {
         if (!item || typeof item.match !== 'string' || !item.match) throw Error('A rule needs an exact path.');
         const key = locationFor(item.match);
         const kind = item.kind || 'json';
+        if (!key.startsWith(base) && kind!=='asset') throw Error('Only public images and fonts may use other origins.');
         if (!['page','json','asset'].includes(kind)) throw Error('Unknown resource kind.');
         const strategy = item.strategy || (kind === 'page' ? 'network-first' : 'stale-while-revalidate');
         if (!strategies.includes(strategy)) throw Error('Unknown caching strategy.');
@@ -91,27 +123,31 @@ function policy(input = {}) {
         rules[key] = {kind,strategy,maxAge,maxStale,timeout:duration(item.timeout,1800)};
     }
     return {
-        enabled:input.enabled !== false, virtual:!!input.virtual,
+        ...access,release,instant:input.instant===true,enabled:input.enabled !== false, virtual:!!input.virtual,
         version:String(input.version || '1'), rules, assets:input.assets !== false, pages:input.pages !== false,
         maxEntries:bounded(input.maxEntries,100,500),maxBytes:bounded(input.maxBytes,25*MiB,100*MiB),
         timeout:duration(input.timeout,1800),
-        precache:[...new Set((input.precache || []).map(locationFor))].slice(0,100)
+        precache:[...new Set((input.precache || []).map(locationFor))]
     };
 }
 
 function route(cfg, url, request) {
-    if (!cfg?.enabled || !safeURL(url)) return;
+    if (!cfg?.enabled) return;
+    const outside = outsideKind(url,cfg);
+    if (!safeURL(url,outside)) return;
+    if (outside && request && (request.destination !== outside ||
+        (request.credentials==='include' && request.mode==='cors'))) return;
     const explicit = cfg.rules[url.href];
     const page = request?.mode === 'navigate';
     if (explicit) {
         if (request && (page !== (explicit.kind === 'page') ||
             (explicit.kind === 'json' && request.destination))) return;
-        return {...explicit, approved:true};
+        return {...explicit,approved:true,outside};
     }
-    if (cfg.assets && extensions.test(url.pathname) && (!request || assetDestinations.has(request.destination))) {
-        return {kind:'asset',strategy:'cache-first',maxAge:DAY,maxStale:30*DAY,timeout:cfg.timeout};
+    if (cfg.assets && (outside || extensions.test(url.pathname)) && (!request || assetDestinations.has(request.destination))) {
+        return {kind:'asset',outside,strategy:'cache-first',maxAge:DAY,maxStale:30*DAY,timeout:cfg.timeout};
     }
-    if (cfg.pages && !url.search && (page || !request)) {
+    if (!outside && cfg.pages && !url.search && (page || !request)) {
         return {kind:'page',strategy:'network-first',maxAge:300000,maxStale:DAY,timeout:cfg.timeout};
     }
 }
@@ -123,8 +159,11 @@ function eligibility(response, rule) {
         /\b(private|no-store|no-cache|must-revalidate|proxy-revalidate)\b/i.test(cc) ||
         /no-cache/i.test(response.headers.get('Pragma')||'') ||
         /attachment/i.test(response.headers.get('Content-Disposition')||'') ||
-        (vary && vary.split(',').some(h => h.trim().toLowerCase() !== 'accept-encoding'))) return false;
+        (vary && vary.split(',').some(h => !['accept-encoding',...(rule.outside?['origin']:[])].includes(h.trim().toLowerCase())))) return false;
     const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (rule.outside === 'image') return /^image\//.test(type);
+    if (rule.outside === 'font') return /^(?:font\/|application\/(?:font-woff|x-font-ttf|x-font-opentype))/.test(type);
+    if (rule.outside === 'style') return type === 'text/css';
     if (rule.kind === 'page') return type === 'text/html' && (rule.approved || /(?:^|,)\s*public\s*(?:,|$)/i.test(cc));
     if (rule.kind === 'json') return /^application\/(?:[a-z0-9.+-]+\+)?json$/.test(type);
     return /^(?:text\/(?:css|javascript)|application\/(?:javascript|x-javascript|font-woff|vnd.ms-fontobject)|image\/.+|font\/.+)$/.test(type);
@@ -135,17 +174,17 @@ function notify(type, detail) {
     });
 }
 async function remove(url) {
-    const store = await caches.open(namespace);
+    const store = await caches.open(slotFor(await configuration()));
     await store.delete(url,{ignoreVary:true});
     await entries('delete',url);
 }
 async function wipe() {
-    await caches.delete(namespace);
+    await caches.delete(slotFor(await configuration()));
     await entries('clear');
 }
 async function prune(cfg) {
     const all = await entries('getAll');
-    all.sort((a,b) => b.time-a.time);
+    all.sort((a,b) => Number(!!b.core)-Number(!!a.core) || b.time-a.time);
     let bytes = 0, count = 0;
     for (const row of all) {
         if (row.until < Date.now() || count >= cfg.maxEntries || bytes + row.bytes > cfg.maxBytes)
@@ -162,7 +201,7 @@ async function read(url, rule) {
         });
         return;
     }
-    const response = await caches.match(url,{cacheName:namespace,ignoreVary:true});
+    const response = await caches.match(url,{cacheName:meta.slot || namespace,ignoreVary:true});
     if (response) return {response, meta};
 }
 
@@ -182,28 +221,57 @@ async function measure(response, limit, json) {
     if (json) JSON.parse(content + decoder.decode());
     return bytes;
 }
+async function metadata(url,response,cfg,rule) {
+    const bytes = await measure(response.clone(),Math.min(cfg.maxBytes,5*MiB),rule.kind === 'json');
+    if (!bytes) return null;
+    const path = new URL(url).pathname;
+    const type = response.headers.get('Content-Type') || '';
+    if (rule.kind==='asset' && (
+        (/\.m?js$/i.test(path) && !/javascript/i.test(type)) ||
+        (/\.css$/i.test(path) && !/text\/css/i.test(type)) ||
+        (imageFile.test(path) && !/^image\//i.test(type)) ||
+        (fontFile.test(path) && !/font/i.test(type)))) return null;
+    const limit = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(response.headers.get('Cache-Control')||'');
+    const fresh = limit ? Math.min(rule.maxAge,Number(limit[1])*1000) : rule.maxAge;
+    const time = Date.now(), freshUntil = time+fresh;
+    const core = !!(cfg.precache.includes(url) || url===base || url===cfg.loader);
+    return {url,slot:slotFor(cfg),kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale,core};
+}
 let generation = 0;
 const pending = new Map();
+// Do not overwrite the last bootable HTML with a release that has not yet
+// configured and validated its own dependencies. Read only bounded bodies.
+async function declaredVersion(response,rule) {
+    if (rule.kind!=='page') return '';
+    const header = response.headers.get('X-Plugin-PWA-Version');
+    if (header) return header;
+    const html = await response.clone().text();
+    return /<script\b[^>]*?\sdata-cache-version\s*=\s*(["'])([^"']+)\1/i.exec(html)?.[2] || '';
+}
 async function write(url, response, cfg, rule, epoch) {
     if (!eligibility(response,rule)) {
         if (response.status < 500 && ![408,429].includes(response.status))
             await serialize(() => epoch === generation && remove(url));
         return false;
     }
-    const bytes = await measure(response.clone(),Math.min(cfg.maxBytes,5*MiB),rule.kind === 'json');
-    if (!bytes) {
-        await serialize(() => epoch === generation && remove(url));
+    const row = await metadata(url,response,cfg,rule);
+    if (!row) return false;
+    const version = await declaredVersion(response,rule);
+    if (version && version!==cfg.version) {
+        await serialize(async()=>{
+            if (epoch!==generation || cfg!==await configuration()) return;
+            const old=await entries('get',url);
+            if (old && !old.checkVersion) await entries('put',{...old,checkVersion:true});
+        });
+        await notify('update:available',{version});
         return false;
     }
-    const limit = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(response.headers.get('Cache-Control')||'');
-    const fresh = limit ? Math.min(rule.maxAge,Number(limit[1])*1000) : rule.maxAge;
-    const time = Date.now(), freshUntil = time+fresh;
     const stored = await serialize(async () => {
-        if (generation !== epoch) return false;
-        const store = await caches.open(namespace);
+        if (generation !== epoch || cfg !== await configuration()) return false;
+        const store = await caches.open(slotFor(cfg));
         await store.put(url,response);
         try {
-            await entries('put',{url,kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale});
+            await entries('put',row);
         } catch (error) {
             await store.delete(url,{ignoreVary:true});
             throw error;
@@ -211,17 +279,20 @@ async function write(url, response, cfg, rule, epoch) {
         await prune(cfg);
         return true;
     });
-    if (stored) await notify('cache:update',{url,kind:rule.kind,time});
+    if (stored) await notify('cache:update',{url,kind:rule.kind,time:row.time});
     return stored;
 }
 
 // Warm only anonymous snapshots. No request cookies, auth headers or referrer are copied.
+function anonymousGET(url,signal=AbortSignal.timeout(12000)) {
+    return fetch(url,{credentials:'omit',mode:'cors',cache:'no-store',redirect:'manual',
+        referrerPolicy:'no-referrer',signal});
+}
 function refill(url, cfg, rule) {
     if (pending.has(url)) return pending.get(url);
     const epoch = generation;
     const job = (async () => {
-        const response = await fetch(url,{credentials:'omit',cache:'no-store',redirect:'manual',
-            referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)});
+        const response = await anonymousGET(url);
         return write(url,response,cfg,rule,epoch);
     })().catch(()=>false).finally(()=>{ if (pending.get(url)===job) pending.delete(url); });
     pending.set(url,job);
@@ -259,7 +330,23 @@ function offlinePage() {
 async function serve(request, cfg, rule, background) {
     const url = request.url, epoch = generation;
     const cached = await read(url,rule).catch(()=>null);
-    const force = ['reload','no-cache'].includes(request.cache) || /no-cache/.test(request.headers.get('Cache-Control')||'');
+    // A newly activated worker needs the matching loader to run the migration.
+    // Leave the previous offline script in place until configure() publishes.
+    if (cfg.release!==release && request.destination==='script' &&
+        (url===cfg.loader || (!cfg.loader && new URL(url).pathname.endsWith('/plugin-pwa.js')))) {
+        try {
+            const response=await fetch(request,{cache:'no-store',signal:AbortSignal.timeout(3500)});
+            if (response.ok || !cached || (response.status<500 && ![408,429].includes(response.status)))
+                return response;
+        } catch { /* A cold offline start can still run the saved client. */ }
+        return cached?.response || Response.error();
+    }
+    const force = cached?.meta.checkVersion || ['reload','no-cache'].includes(request.cache) || /no-cache/.test(request.headers.get('Cache-Control')||'');
+    // Public, opt-in instant pages render the last good copy before revalidating.
+    if (cached && !force && cfg.instant && rule.kind==='page') {
+        background(refill(url,cfg,rule));
+        return cached.response;
+    }
     if (cached && !force && rule.strategy !== 'network-first') {
         if (cached.meta.freshUntil > Date.now()) return cached.response;
         if (rule.strategy === 'stale-while-revalidate') {
@@ -269,6 +356,21 @@ async function serve(request, cfg, rule, background) {
     }
     const fallback = () => cached?.response || (rule.kind === 'page' ? offlinePage() : Response.error());
     const task = (async () => {
+        if (rule.outside) {
+            // Never persist opaque third-party bytes. Preserve ordinary online
+            // rendering when an image host does not permit anonymous CORS.
+            try {
+                const response = await anonymousGET(url);
+                if (response.status>=500 && cached) return cached.response;
+                if (eligibility(response,rule)) {
+                    background(write(url,response.clone(),cfg,rule,epoch));
+                    return response;
+                }
+                if (response.status<500 && ![408,429].includes(response.status))
+                    background(serialize(()=>epoch===generation && remove(url)));
+            } catch { if (cached) return cached.response; }
+            return fetch(request);
+        }
         // An explicitly public JSON route can use one anonymous request for both
         // the UI and storage. Navigation and ordinary assets preserve credentials.
         const anonymous = request.credentials === 'omit' || rule.kind === 'json';
@@ -306,7 +408,7 @@ async function handle(request,background) {
 }
 self.addEventListener('fetch',event => {
     const r = event.request, h = r.headers;
-    if (r.method !== 'GET' || !r.url.startsWith(base) || ['no-store','only-if-cached'].includes(r.cache) ||
+    if (r.method !== 'GET' || (!r.url.startsWith(base) && !['image','font','style'].includes(r.destination)) || ['no-store','only-if-cached'].includes(r.cache) ||
         (r.credentials === 'include' && r.mode !== 'navigate' && !r.destination) ||
         /no-store/i.test(h.get('Cache-Control') || '') ||
         h.has('authorization') || h.has('range') ||
@@ -321,30 +423,123 @@ self.addEventListener('fetch',event => {
     })());
 });
 
-async function command(data) {
-    if (data.action === 'configure') {
-        return serialize(async () => {
-            let cfg;
-            try { cfg = policy(data.config); }
-            catch (error) {
-                generation++;
-                pending.clear();
-                configPromise = Promise.resolve(null);
-                await dbOp('settings','delete','policy');
-                await wipe();
-                throw error;
-            }
-            const prev = await configuration();
-            const changed = JSON.stringify(prev) !== JSON.stringify(cfg);
-            if (changed) {
-                generation++;
-                pending.clear();
-                await wipe();
-                await dbOp('settings','put',cfg,'policy');
-                configPromise = Promise.resolve(cfg);
-            }
-            return {enabled:cfg.enabled,changed};
+// The live slot is a pointer, not a cache copied in place. Commit the pointer,
+// policy and index together so a worker restart can see only a complete set.
+function slotFor(cfg) { return cfg?.slot || namespace; }
+async function publish(cfg,rows) {
+    const db = await database();
+    return new Promise((resolve,reject) => {
+        const tx=db.transaction(['settings','entries'],'readwrite');
+        tx.oncomplete=resolve;
+        tx.onabort=()=>reject(tx.error || Error('Could not publish saved resources.'));
+        const index=tx.objectStore('entries');
+        index.clear();
+        for (const row of rows) index.put(row);
+        tx.objectStore('settings').put(cfg,'policy');
+    });
+}
+async function collectSlots(active) {
+    for (const key of await caches.keys()) {
+        if (key!==active && (key===namespace || key.startsWith(namespace+'#')))
+            await caches.delete(key);
+    }
+}
+function requiredURLs(data,cfg,prior) {
+    const required=new Set(cfg.precache);
+    for (const item of data.critical || []) {
+        const url=new URL(item,base);
+        if (route(cfg,url)?.kind==='asset') required.add(url.href);
+    }
+    for (const path of [base,data.document]) {
+        if (!path) continue;
+        const url=new URL(path,base);
+        const rule=route(cfg,url);
+        if (rule?.kind==='page' && (rule.approved || prior.some(e=>e.url===url.href && e.kind==='page')))
+            required.add(url.href);
+    }
+    return [...required];
+}
+async function prepare(cfg,paths) {
+    const store = await caches.open(cfg.slot);
+    const failed=[], rows=[], revoked=[];
+    const queue=paths.slice();
+    if (queue.length>cfg.maxEntries) return {failed:paths,rows,revoked};
+    let size=0;
+    const signal=AbortSignal.timeout(30000);
+    async function stage() {
+        while (queue.length) {
+            const url=queue.shift();
+            try {
+                const rule=route(cfg,new URL(url));
+                if (!rule) throw Error('Excluded URL');
+                const response=await anonymousGET(url,signal);
+                if (!eligibility(response,rule)) {
+                    if ([401,403,410].includes(response.status) ||
+                        /\b(private|no-store)\b/i.test(response.headers.get('Cache-Control')||'')) revoked.push(url);
+                    throw Error('Required resource not cacheable');
+                }
+                const row=await metadata(url,response,cfg,rule);
+                if (!row || (size+=row.bytes)>cfg.maxBytes) throw Error('Budget exceeded');
+                const declared=await declaredVersion(response,rule);
+                if (declared && declared!==cfg.version) throw Error('Release mismatch');
+                row.core=true;
+                await store.put(url,response);
+                const saved=await store.match(url,{ignoreVary:true});
+                if (!saved || saved.status!==200) throw Error('Incomplete write');
+                rows.push(row);
+            } catch { failed.push(url); }
+        }
+    }
+    await Promise.all([stage(),stage(),stage(),stage()]);
+    return {failed,rows,revoked};
+}
+let configurations = Promise.resolve();
+async function configure(data) {
+    const prev=await configuration();
+    const cfg=policy(data.config);
+    if (data.loader && safeURL(new URL(data.loader))) cfg.loader=data.loader;
+    const priorPolicy={...prev};
+    delete priorPolicy.slot;
+    if (JSON.stringify(priorPolicy)===JSON.stringify(cfg)) return {enabled:cfg.enabled,changed:false};
+    // A cached v0.2 client cannot replace settings belonging to the new protocol.
+    if (prev && data.protocol!==3) return {enabled:prev.enabled,changed:false};
+    const epoch=generation;
+    cfg.slot=namespace+'#'+crypto.randomUUID();
+    let committed=false;
+    try {
+        const prior=await entries('getAll');
+        const required=cfg.enabled && prev?.enabled && prior.length ? requiredURLs(data,cfg,prior) : [];
+        const {failed,rows,revoked}=await prepare(cfg,required);
+        if (failed.length) {
+            await serialize(async()=>{
+                if (epoch!==generation) return;
+                for (const url of revoked) await remove(url);
+            });
+            return {enabled:prev.enabled,changed:false,deferred:true,failed};
+        }
+        await serialize(async()=>{
+            if (epoch!==generation) throw Error('Update superseded by a cache reset.');
+            await publish(cfg,rows);
+            generation++;
+            pending.clear();
+            configPromise=Promise.resolve(cfg);
+            committed=true;
         });
+        // A failed cleanup must never roll back the new, already committed slot.
+        await collectSlots(cfg.slot).catch(()=>{});
+        if (prev) await notify('update:applied',{version:cfg.version}).catch(()=>{});
+        return {enabled:cfg.enabled,changed:true};
+    } finally {
+        if (!committed) await caches.delete(cfg.slot).catch(()=>{});
+    }
+}
+
+async function command(data) {
+    if (data.action === 'protocol') return 3;
+    if (data.action === 'configure') {
+        const update = configurations.then(()=>configure(data));
+        configurations=update.catch(()=>{});
+        return update;
     }
     const cfg = await configuration();
     if (!cfg) throw Error('Caching has not been configured.');
@@ -357,14 +552,18 @@ async function command(data) {
     if (data.action === 'info') {
         await serialize(() => prune(cfg));
         const rows = await entries('getAll');
-        return {enabled:cfg.enabled,count:rows.length,bytes:rows.reduce((n,e)=>n+e.bytes,0),entries:rows};
+        return {enabled:cfg.enabled,version:cfg.version,count:rows.length,bytes:rows.reduce((n,e)=>n+e.bytes,0),
+            entries:rows.map(({slot,...fields})=>fields)};
     }
     if (!cfg.enabled) throw Error('Offline caching is disabled.');
     const paths = Array.isArray(data.urls) ? data.urls.filter(x=>typeof x==='string') : [];
     if (data.action === 'start') {
         // Never prefetch an extensionless script/image as if it were a page.
         const assets = paths.filter(path => {
-            try { return extensions.test(new URL(path,base).pathname); } catch { return false; }
+            try {
+                const url = new URL(path,base);
+                return extensions.test(url.pathname) || !!outsideKind(url,cfg);
+            } catch { return false; }
         });
         const current = typeof data.document === 'string' ? [data.document] : [];
         return warm(cfg,[...current,...cfg.precache,...assets]);

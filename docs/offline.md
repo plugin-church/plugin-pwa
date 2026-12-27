@@ -10,18 +10,54 @@ For a public app that starts at `/app/`, put both scripts in that folder and inc
 <script defer src="/app/plugin-pwa.js"
         data-pages="./ ./about/"
         data-precache="./ ./about/"
+        data-instant
         data-cache-version="1"></script>
 <p data-pwa-offline hidden role="status">You’re offline. Showing saved content.</p>
 ```
 
 - `data-pages` marks exact public HTML paths that may lack a `Cache-Control: public` response header. Use space-separated paths relative to the scope or root-relative paths inside it. Keep the trailing slash when the canonical URL has one.
 - `data-precache` requests copies during startup. Include additional CSS, fonts, images and scripts for pages people should open before visiting them. The worker does not crawl links, parse dependencies from prefetched HTML or follow redirects.
-- `data-cache-version` changes the offline content version. Changing policy or version clears the old runtime cache and starts warming the new one. Keep it stable between releases.
+- `data-instant` or `caching.instant: true` serves eligible saved HTML immediately, including still-usable stale copies. Each normal navigation revalidates in the background. An explicit reload or a pending version change checks the network first. Use this only for public content that can be a visit behind. Leave it out for network-first navigation.
+- `data-cache-version` identifies a release. Keep it stable across pages and change it when publishing a new set of resources. See [updates](#updates).
 - `data-pwa-offline` is optional. The library toggles the element using the browser’s connectivity signal. A slow network or an individual HTTP failure can still use a fallback while that signal says online.
 
 On a plain installation the worker saves eligible static assets, plus anonymous HTML that explicitly declares itself public. On the first visit the worker can only intercept requests after it gains control. The client asks it to warm the current page and up to 48 asset candidates from the initial markup, skipping lazy images. A same-origin static server without explicit public HTML headers needs the `data-pages` setting for offline page reloads.
 
 Wait for `PluginPWA.cache.ready` after the deferred script loads, then inspect the cache before testing in airplane mode. A fresh device needs an online visit first. The browser can evict site storage.
+
+## Updates
+
+Publish the client script, worker and public assets together. On a release change the worker downloads a candidate copy into a separate cache. It checks the configured precache list, detected in-scope scripts and stylesheets, and eligible start and current pages that were previously saved or explicitly declared. Include all other essential dependencies in `data-precache`, especially assets referenced only from another page or from CSS. Use versioned asset URLs for changed content.
+
+The worker checks response status, type, size, cache permissions, declared HTML version and JSON validity where applicable. It checks that each required response can be read from storage before switching the active policy and index in one IndexedDB transaction. Old caches are retired after a successful switch. A failed download leaves the last working version available within its expiration window. A response that explicitly revokes access can still remove its old copy. Allow enough storage for both versions during an upgrade.
+
+Put `data-cache-version="2"` on the actual script tag on **every** page of release 2, or return `X-Plugin-PWA-Version: 2` on the HTML and set `caching.version` to the same value. This lets the worker detect new HTML during background refresh and avoid replacing the old start page early. A version set only inside JavaScript cannot identify an incoming HTML response before it runs. A first installation has no previous copy to protect and warms eligible resources individually.
+
+The client retries deferred downloads on reconnect, foreground refresh or a fresh visit using the new configuration. It never forces an open window to reload. Updated service workers wait for existing controlled windows to close, then activate. For migration from 0.2.0, deploy both scripts first with the existing settings. Let the new worker activate before changing old cache settings. The previous worker applies changes immediately.
+
+```js
+await PluginPWA.cache.ready;
+const {version} = await PluginPWA.cache.info();
+const {waiting, deferred} = PluginPWA.update;
+await PluginPWA.update.check(); // Ask the registration to update and retry a pending release.
+```
+
+The `waiting` flag describes a service worker waiting to activate. The `deferred` flag describes a failed content upgrade in this window. Listen on `document` for `plugin-pwa:update:available` (worker URL or detected content version), `plugin-pwa:update:active` (observed worker activation), `plugin-pwa:update:deferred` (failed URLs) and `plugin-pwa:update:applied` (published cache version).
+
+## Images and fonts outside the app
+
+Allow individual public HTTPS origins and same-site directories explicitly. For example, a site at `/app/` can cache public WordPress uploads, images from a CDN and Google Fonts.
+
+```html
+<script defer src="/app/plugin-pwa.js"
+        data-pages="./" data-instant
+        data-asset-paths="/wp-content/uploads/"
+        data-asset-origins="https://images.example.org https://fonts.googleapis.com https://fonts.gstatic.com"></script>
+```
+
+The equivalent JavaScript settings are `caching.assetPaths` and `caching.assetOrigins`, both arrays of strings. End directory paths with a slash. Use exact origins without wildcards or paths. Only images and font files qualify, plus Google Fonts stylesheets at `/css` and `/css2` with family, display and subset parameters. These settings cannot opt external scripts, HTML, API calls or video into storage.
+
+The worker requests external assets anonymously. The server must permit CORS and return a cacheable response with the correct content type. An image that only works as an opaque response can still display online. To guarantee an asset is checked during updates, include its eligible URL in the precache list. For a host that cannot provide CORS, use a public same-site copy if permitted.
 
 ## Public APIs and custom rules
 
@@ -69,12 +105,12 @@ A background refresh updates the stored copy. A page that has already rendered d
 
 Use integer milliseconds or whole durations such as `500ms`, `30s`, `5m`, `2h` or `1d`. A shorter server max-age bounds freshness. A zero maxStale disables the extra stale window. A zero timeout disables the timed race. The default timeout is 1.8 seconds and applies when a saved response exists. Network errors and HTTP 408, 429 and 5xx preserve the last usable copy. An offline navigation without one gets a small retry screen. A JSON request without a usable response fails normally.
 
-The runtime holds up to 100 entries and 25 MiB of decoded response bodies by default. Configure up to 500 entries and 100 MiB. Single items over 5 MiB are skipped. Oldest saved items are evicted first. These limits exclude the manifest, icons and storage overhead. Cache Storage holds responses. IndexedDB tracks rules, timestamps and byte counts per app scope. The worker uses anonymous background requests for page and asset copies. The first visit or a revalidation can therefore involve an extra GET. Only use safe, read-only routes.
+The runtime holds up to 100 entries and 25 MiB of decoded response bodies by default. Configure up to 500 entries and 100 MiB. Single items over 5 MiB are skipped. Pruning favors core resources, then recently saved items. These limits exclude the manifest, icons, launch images and storage overhead. Cache Storage holds responses. IndexedDB tracks rules, timestamps and byte counts per app scope. The worker uses anonymous background requests for page and asset copies. The first visit or a revalidation can therefore involve an extra GET. Only use safe, read-only routes.
 
 ### Exclusions
 
-- Only same-origin GET requests inside the app directory are eligible. Scope the worker narrowly. The default asset list covers common script, CSS, image and font formats. Exact version query parameters named v, ver, version or hash are supported on assets.
-- The worker skips common WordPress admin and login paths, account and checkout paths, sensitive query strings, range requests, cross-origin resources and submissions. A denylist cannot recognize every site's private routes. Mark private responses correctly and keep sensitive paths out of the rules.
+- By default only same-origin GET requests inside the app directory are eligible. Scope the worker narrowly. The default asset list covers common script, CSS, image and font formats. Exact version query parameters named v, ver, version or hash are supported on assets.
+- The worker skips common WordPress admin and login paths, account and checkout paths, sensitive query strings, range requests, unapproved external resources and submissions. A denylist cannot recognize every site's private routes. Mark private responses correctly and keep sensitive paths out of the rules.
 - The worker rejects private, no-store, no-cache and mandatory revalidation responses, unsupported Vary headers, attachments, redirects, error responses, malformed JSON and mismatched content types. A failed refresh cannot guarantee immediate removal from devices that are offline. Use short expiry windows for content that can be withdrawn.
 - Use `pages: false` or `assets: false` to disable the corresponding automatic classification. Explicit rules still apply. Use `data-cache="off"` to disable runtime caching while retaining the virtual manifest when needed.
 - An existing manifest by itself keeps the install-only behavior. Add `data-cache="on"` or configure caching to enable the worker with an existing manifest. If a different worker already owns the scope, the library leaves it alone. Do not run competing workers in overlapping scopes.
@@ -92,9 +128,9 @@ await PluginPWA.cache.clear();
 ```
 
 - `PluginPWA.cache.enabled` reports whether the worker has accepted the policy. The ready result describes individual warm attempts. The info result lists retained entries after pruning.
-- `refresh()` without arguments refreshes saved pages and JSON. This also runs on reconnect. `clear()` removes runtime content and its metadata. It preserves generated installation resources, preferences and other applications' storage.
+- `refresh()` without arguments refreshes saved pages and JSON. It runs on reconnect and when the page becomes visible again or is restored from the browser’s back-forward cache. The foreground cooldown defaults to 30 seconds. Set `caching.foregroundInterval` in milliseconds or `caching.foreground: false` to turn off foreground refresh. Listen for `plugin-pwa:cache:refresh` with `detail.reason` set to `online` or `foreground`. Updates are saved for the next read. Your own UI decides when to render them.
+- `clear()` removes runtime content and its metadata. It preserves generated installation resources, preferences and other applications' storage.
 - Listen on `document` for `plugin-pwa:cache:ready`, `plugin-pwa:cache:update`, `plugin-pwa:online`, `plugin-pwa:offline` and `plugin-pwa:warning`. Update details include `url`, `time` in epoch milliseconds, and `kind`. Updates signal a successful save, including a refresh that returned identical content.
-- An updated service worker uses the standard browser lifecycle. Close old tabs and reopen to activate a waiting version. When upgrading from the install preview, the old worker cannot answer cache requests until the new version takes control.
 
 ## WordPress integration
 
@@ -106,3 +142,4 @@ Choose a narrow app path if the rest of the site uses a different worker. Serve 
 2. Disconnect and reload. Confirm the settings and offline message still appear.
 3. Reconnect. Inspect `PluginPWA.cache.info()` in the console, then visit an uncached page offline to check the retry screen.
 4. Test real public endpoints and their headers before enabling them. Verify that signing out, switching users and removing public content never reveals a personalized response.
+5. Publish a new cache version with a temporarily unavailable required stylesheet. Confirm that the update is deferred and the old page still opens offline. Restore the asset, reconnect and confirm the new version opens offline.

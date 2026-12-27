@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.2.0 · classic browser script */
+/* Plugin PWA · 0.3.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -67,6 +67,100 @@
         } catch {}
     }
 
+    function drawInitial(ctx,size,color,x,y) {
+        const [r,g,b] = color.slice(1).match(/../g).map(v=>parseInt(v,16));
+        ctx.fillStyle = r*.299 + g*.587 + b*.114 > 154 ? '#142129' : '#fff';
+        ctx.font = 'bold ' + Math.round(size * .62) + 'px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Array.from(name)[0].toUpperCase(), x, y, size*.8);
+    }
+
+    // Device-sized launch art for iOS Home Screen installs.
+// Canvas / startup-link pattern: https://github.com/avadhesh18/iosPWASplash
+let resolveSplash;
+const splashReady = new Promise(resolve => { resolveSplash = resolve; });
+async function generateSplash() {
+    const existing = () => document.querySelector('link[rel~="apple-touch-startup-image"]');
+    if (!isApple || cfg.splash === 'off' || existing()) return false;
+    const ratio = window.devicePixelRatio || 1;
+    const short = Math.round(Math.min(screen.width,screen.height)*ratio);
+    const long = Math.round(Math.max(screen.width,screen.height)*ratio);
+    if (short < 1 || long < 1 || long*short > 16777216) return false;
+    const key = storageKey + ':splash:1';
+    const orientations = ['portrait','landscape'];
+    const urlFor = (path,root) => {
+        if (!path) return '';
+        try {
+            const url = new URL(path,root);
+            if (url.origin === location.origin && /^https?:$/.test(url.protocol)) return url.href;
+        } catch {}
+        return '';
+    };
+    const size = Math.min(short,Math.round(Math.min(320,Math.max(32,Number(cfg.splashSize)||144))*ratio));
+    let icon = urlFor(cfg.splashIcon,base) || appIcon();
+    let color = hashColor(cfg.splashColor) ? cfg.splashColor : tint;
+    const manifest = linkedManifest()?.href;
+    const signature = JSON.stringify([name,icon,color,short,long,ratio,size,cfg.revision,manifest]);
+    function linkImages(images) {
+        if (existing() || !orientations.every(o=>images?.[o]?.startsWith('data:image/png;base64,'))) return false;
+        for (const orientation of orientations) {
+            const link = document.createElement('link');
+            link.rel = 'apple-touch-startup-image';
+            link.media = 'screen and (orientation: ' + orientation + ')';
+            link.href = images[orientation];
+            document.head.appendChild(link);
+        }
+        return true;
+    }
+    try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        if (saved?.signature === signature && linkImages(saved.images)) return true;
+    } catch { /* Storage is optional. */ }
+
+    if (!icon && urlFor(manifest,base)) {
+        try {
+            const r = await fetch(manifest,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(2000)});
+            if (r.ok) {
+                const data = await r.json();
+                const icons = Array.isArray(data.icons) ? data.icons : [];
+                icons.sort((a,b)=>(parseInt(b.sizes)||0)-(parseInt(a.sizes)||0));
+                icon = icons.map(x=>urlFor(x.src,manifest)).find(Boolean);
+                if (!cfg.splashColor && !cfg.theme && hashColor(data.background_color))
+                    color = data.background_color;
+            }
+        } catch { /* The site initial is also usable without a manifest. */ }
+    }
+    const image = await picture(icon);
+    const canvas = document.createElement('canvas');
+    const images = {};
+    try {
+        for (const orientation of orientations) {
+            const portrait = orientation === 'portrait';
+            canvas.width = portrait ? short : long;
+            canvas.height = portrait ? long : short;
+            const ctx = canvas.getContext('2d',{alpha:false});
+            if (!ctx) return false;
+            ctx.fillStyle = color;
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.translate(canvas.width/2,canvas.height/2);
+            if (image) {
+                const scale = size / Math.max(image.naturalWidth,image.naturalHeight);
+                const w = Math.round(image.naturalWidth*scale), h = Math.round(image.naturalHeight*scale);
+                ctx.drawImage(image,-w/2,-h/2,w,h);
+            } else {
+                drawInitial(ctx,size,color,0,0);
+            }
+            images[orientation] = canvas.toDataURL('image/png');
+        }
+        if (!linkImages(images)) return false;
+        if (image || (!icon && !manifest)) {
+            try { localStorage.setItem(key, JSON.stringify({signature,images})); } catch {}
+        }
+        return true;
+    } finally { canvas.width = canvas.height = 1; }
+}
+
     // No private page text or markup goes into the manifest.
     async function generate() {
         const cache = await caches.open(storageKey);
@@ -91,12 +185,7 @@
                 const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
                 ctx.drawImage(image, (size-w)/2, (size-h)/2, w, h);
             } else {
-                const [r,g,b] = tint.slice(1).match(/../g).map(v=>parseInt(v,16));
-                ctx.fillStyle = r*.299 + g*.587 + b*.114 > 154 ? '#142129' : '#fff';
-                ctx.font = 'bold ' + Math.round(size * .62) + 'px system-ui';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(Array.from(name)[0].toUpperCase(), size/2, size/2, size*.8);
+                drawInitial(ctx,size,tint,size/2,size/2);
             }
             const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
             if (!png) throw new Error('Unable to draw an app icon.');
@@ -120,9 +209,9 @@
 const controlledAtLoad = navigator.serviceWorker?.controller?.scriptURL === workerURL;
 const settings = window.PluginPWAConfig?.caching || {};
 const requested = cfg.cache !== 'off' && settings.enabled !== false;
-const explicitCaching = cfg.cache !== undefined || !!window.PluginPWAConfig?.caching ||
-    cfg.pages !== undefined || cfg.precache !== undefined;
-let connected = false, enabled = false;
+const explicitCaching = !!window.PluginPWAConfig?.caching ||
+    ['cache','pages','precache','instant','assetOrigins','assetPaths'].some(k => cfg[k] !== undefined);
+let connected = false, enabled = false, registration, staging, refreshing;
 let warming = Promise.resolve({saved:[],skipped:[]});
 const words = text => (text || '').trim().split(/\s+/).filter(Boolean);
 function askWorker(action, options = {}) {
@@ -133,7 +222,7 @@ function askWorker(action, options = {}) {
         const timer = setTimeout(() => {
             port1.close();
             reject(Error('Offline worker did not respond.'));
-        }, action === 'configure' ? 4000 : 60000);
+        }, 60000);
         port1.onmessage = ({data}) => {
             clearTimeout(timer);
             port1.close();
@@ -147,33 +236,70 @@ function warning(error) {
     console.warn('[Plugin PWA]',error.message);
     emit('warning',{message:error.message});
 }
+function observeWorker(reg) {
+    registration=reg;
+    const announce = () => {
+        if (reg.waiting && navigator.serviceWorker.controller)
+            emit('update:available',{worker:reg.waiting.scriptURL});
+    };
+    function observeInstalling() {
+        const installing = reg.installing;
+        installing?.addEventListener('statechange', () => {
+            if (installing.state==='installed') announce();
+            if (installing.state==='activated') emit('update:active',{worker:installing.scriptURL});
+        });
+    }
+    reg.addEventListener('updatefound',observeInstalling);
+    observeInstalling();
+    announce();
+}
+function initialResources() {
+    const urls = [script.src], critical = [script.src];
+    for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
+        if (el.loading === 'lazy') continue;
+        const url = el.currentSrc || el.src || el.href;
+        if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.push(url);
+        if (urls.length < 48) urls.push(url);
+    }
+    return {urls,critical,document:location.href.split('#')[0]};
+}
 async function configureCache(generated) {
     const rules = [
         ...words(cfg.pages).map(match=>({match,kind:'page'})),
         ...(settings.rules || [])
     ];
     const config = {...settings, rules, virtual:generated, enabled:requested,
+        instant:cfg.instant === undefined ? settings.instant : !['off','false'].includes(cfg.instant),
+        assetOrigins:[...words(cfg.assetOrigins),...(settings.assetOrigins || [])],
+        assetPaths:[...words(cfg.assetPaths),...(settings.assetPaths || [])],
         version:cfg.cacheVersion || settings.version,
         precache:[...words(cfg.precache),...(settings.precache || [])]};
-    const result = await askWorker('configure',{config});
+    const resources = initialResources();
+    // An older worker must never receive a policy change it would apply destructively.
+    if (controlledAtLoad && await askWorker('protocol')!==3) throw Error('Waiting for the new worker.');
+    const result = await askWorker('configure',{config,...resources,protocol:3,loader:script.src});
     connected = true;
     enabled = result.enabled;
     if (!enabled) return;
-    // The initial page and its critical assets may have loaded before clients.claim().
-    const urls = [script.src];
-    const firstPage = !controlledAtLoad || result.changed;
-    for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
-        if (el.loading !== 'lazy' && urls.length < 48) urls.push(el.currentSrc || el.src || el.href);
+    if (result.deferred) {
+        staging = {config,...resources,protocol:3,loader:script.src};
+        emit('update:deferred',{version:config.version,failed:result.failed});
+        return {saved:[], skipped:result.failed};
     }
-    warming = askWorker('start',{urls, document:firstPage ? location.href.split('#')[0] : null}).then(result => {
-        emit('cache:ready',result);
-        return result;
-    }).catch(error=>{warning(error);return {saved:[],skipped:urls};});
+    if (controlledAtLoad && !result.changed) resources.document=null;
+    return askWorker('start', resources);
+}
+function beginCache(generated) {
+    warming = configureCache(generated).then(result => {
+        const report = result || {saved:[],skipped:[]};
+        emit('cache:ready',report);
+        return report;
+    }).catch(error=>{warning(error);return {saved:[],skipped:[]};});
 }
 async function requestCache(action, urls = []) {
     await ready;
+    await warming;
     if (!connected) throw Error('This page is not using the Plugin PWA worker.');
-    if (action === 'clear') await warming;
     return askWorker(action,{urls:Array.isArray(urls) ? urls : [urls]});
 }
 const cacheAPI = Object.freeze({
@@ -184,20 +310,55 @@ const cacheAPI = Object.freeze({
     precache:urls=>requestCache('precache',urls),
     refresh:urls=>requestCache('refresh',urls)
 });
+const updateAPI = Object.freeze({
+    get waiting(){return !!registration?.waiting;},
+    get deferred(){return !!staging;},
+    async check() {
+        await ready;
+        await warming;
+        if (!registration) return false;
+        await registration.update();
+        if (staging) await retryStage();
+        return !!registration.waiting;
+    }
+});
+async function retryStage() {
+    const result = await askWorker('configure',staging);
+    if (!result.deferred) staging = null;
+    return !result.deferred;
+}
+let lastRefresh = 0, hidden = document.hidden;
+const cooldown = Number.isFinite(settings.foregroundInterval) ? Math.max(0,settings.foregroundInterval) : 30000;
+function synchronize(reason) {
+    if (!navigator.onLine || refreshing || !enabled) return;
+    if (reason === 'foreground' && (settings.foreground === false || Date.now()-lastRefresh < cooldown)) return;
+    lastRefresh = Date.now();
+    refreshing = (async () => {
+        await warming;
+        if (staging) { await retryStage(); return; }
+        const result = await requestCache('refresh');
+        emit('cache:refresh',{reason,...result});
+    })().catch(warning).finally(()=>{refreshing=null;});
+}
 function connectionChanged(event) {
     const online = navigator.onLine;
     document.querySelectorAll('[data-pwa-offline]').forEach(el=>{el.hidden=online;});
     if (!event) return;
     emit(online?'online':'offline',{online});
-    if (online && enabled) cacheAPI.refresh().catch(warning);
+    if (online) synchronize('online');
 }
 navigator.serviceWorker?.addEventListener('message',event => {
     if (event.source !== navigator.serviceWorker.controller || event.source?.scriptURL !== workerURL ||
-        event.data?.pluginPWA !== 1 || event.data.type !== 'cache:update') return;
-    emit('cache:update',event.data.detail);
+        event.data?.pluginPWA !== 1 || !['cache:update','update:available','update:applied'].includes(event.data.type)) return;
+    emit(event.data.type,event.data.detail);
 });
 window.addEventListener('offline',connectionChanged);
 window.addEventListener('online',connectionChanged);
+document.addEventListener('visibilitychange',()=>{
+    if (hidden && !document.hidden) synchronize('foreground');
+    hidden=document.hidden;
+});
+window.addEventListener('pageshow',event=>{if (event.persisted) synchronize('foreground');});
 
     async function attachManifest() {
         const existing = linkedManifest()?.href;
@@ -216,7 +377,7 @@ window.addEventListener('online',connectionChanged);
                 throw new Error('Another app already uses this scope. Keeping its service worker.');
         }
         if (!existing) await generate();
-        await sw.register(workerURL, {scope:base.href});
+        observeWorker(await sw.register(workerURL, {scope:base.href,updateViaCache:'none'}));
         if (sw.controller?.scriptURL !== workerURL) {
             await new Promise((resolve,reject) => {
                 function finish() {
@@ -231,9 +392,7 @@ window.addEventListener('online',connectionChanged);
                 changed();
             });
         }
-        try {
-            await configureCache(!existing);
-        } catch (error) { warning(error); }
+        beginCache(!existing);
         if (linkedManifest()) return linkedManifest().href;
         const link = document.createElement('link');
         link.rel = 'manifest';
@@ -719,6 +878,7 @@ window.addEventListener('online',connectionChanged);
     async function init() {
         await domReady;
         identify();
+        generateSplash().then(resolveSplash,()=>resolveSplash(false));
         connectionChanged();
         updateControls();
         try {
@@ -743,7 +903,11 @@ window.addEventListener('online',connectionChanged);
         updateControls();
         if (mode === 'auto' && mobile && manifestURL && !installed()) {
             const delay = cfg.delay === undefined ? 1600 : Math.max(0, Number(cfg.delay) || 0);
-            setTimeout(() => {autoReady = true; tryAuto();},delay);
+            setTimeout(async () => {
+                await splashReady;
+                autoReady = true;
+                tryAuto();
+            },delay);
         }
         return {manifestURL:manifestURL || null};
     }
@@ -765,7 +929,8 @@ window.addEventListener('online',connectionChanged);
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, cache:cacheAPI, get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
+        ready, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
+        get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });
 })();

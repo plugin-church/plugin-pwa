@@ -151,7 +151,7 @@ with preview() as (server, folder), sync_playwright() as p:
         page.close()
         print('PASS delayed native availability replaces an open guide')
         (folder/'custom.webmanifest').write_text(json.dumps({'name':'Existing site','short_name':'Existing','id':'/','start_url':'/'}))
-        (folder/'existing.html').write_text(demo.replace('data-pages="./"','').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
+        (folder/'existing.html').write_text(demo.replace('data-pages="./" data-instant','').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
         page=start(path='existing.html')
         assert page.locator('link[rel=manifest]').count()==1
         assert page.evaluate('PluginPWA.ready')['manifestURL']==base+'custom.webmanifest'
@@ -160,6 +160,7 @@ with preview() as (server, folder), sync_playwright() as p:
         (folder/'adopt.html').write_text(demo.replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
         page=start(path='adopt.html')
         assert page.evaluate("PluginPWA.ready")['manifestURL']==base+'custom.webmanifest'
+        page.evaluate("PluginPWA.cache.ready")
         assert page.evaluate("PluginPWA.cache.enabled")
         assert page.locator('link[rel=manifest]').count()==1
         page.close()
