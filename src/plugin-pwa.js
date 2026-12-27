@@ -1,16 +1,31 @@
-/* Plugin PWA · 0.5.0 · classic browser script */
+/* Plugin PWA · 0.6.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
     if (!script?.src || window.PluginPWA || window.top !== window) return;
-    const cfg = script.dataset;
-    const release = '0.5.0';
+    const options = window.PluginPWAConfig || {};
+    const install = options.install || {};
+    const splash = options.splash || {};
+    // Script attributes take precedence over site-wide defaults.
+    const cfg = {
+        scope:options.scope, worker:options.worker, name:options.name, shortName:options.shortName,
+        description:options.description, theme:options.theme, background:options.background,
+        icon:options.icon, revision:options.revision, accent:install.color,
+        prompt:options.install===false ? 'off' : install.prompt, delay:install.delay,
+        installDescription:install.description, splash:options.splash===false ? 'off' : undefined,
+        splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
+        ...script.dataset
+    };
+    const release = '0.6.0';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
     if (base.origin !== location.origin || base.search || base.hash ||
         !location.pathname.startsWith(base.pathname)) return;
-    const workerURL = new URL(cfg.worker || './plugin-pwa-sw.js', script.src).href;
+    // Existing data-worker and the implicit adjacent worker stay script-relative.
+    const workerURL = script.dataset.worker || !options.worker
+        ? new URL(script.dataset.worker || './plugin-pwa-sw.js',script.src).href
+        : new URL(options.worker,base).href;
     const virtual = new URL('manifest.webmanifest', base).href;
     const storageKey = 'plugin-pwa:install:v1:' + base.href;
     const mode = cfg.prompt || 'auto';
@@ -26,7 +41,7 @@
     const domReady = document.readyState === 'loading'
         ? new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}))
         : Promise.resolve();
-    let name, tint, guide, element, earlyEvent, manifestURL, confirmed = false;
+    let name, tint, accent, guide, element, earlyEvent, manifestURL, confirmed = false;
     let offered = false, reminders = true, autoReady = false;
     try { offered = sessionStorage.getItem(storageKey + ':offered') === 'yes'; } catch {}
     try { reminders = localStorage.getItem(storageKey + ':reminders') !== 'off'; } catch {}
@@ -44,6 +59,7 @@
             meta('meta[property="og:site_name"]') || location.hostname;
         const color = cfg.theme || meta('meta[name="theme-color"]');
         tint = hashColor(color) ? color : '#20645f';
+        accent = hashColor(cfg.accent) ? cfg.accent : tint;
     }
 
     function appIcon() {
@@ -84,7 +100,8 @@
     async function generate() {
         const cache = await caches.open(storageKey);
         const src = appIcon();
-        const fingerprint = JSON.stringify([name, cfg.shortName, tint, src, cfg.description, cfg.revision]);
+        const background=hashColor(cfg.background) ? cfg.background : '#ffffff';
+        const fingerprint = JSON.stringify([name, cfg.shortName, tint, src, cfg.description, cfg.revision, background]);
         const previous = await cache.match(virtual);
         const iconURLs = [192,512].map(size => new URL('plugin-pwa-' + size + '.png', base).href);
         const signature = encodeURIComponent(fingerprint);
@@ -115,7 +132,7 @@
         const manifest = {
             id:base.href, start_url:base.href, scope:base.href, name,
             short_name:cfg.shortName || name, description:cfg.description || '',
-            theme_color:tint, background_color:'#ffffff', display:'standalone', icons,
+            theme_color:tint, background_color:background, display:'standalone', icons,
             related_applications:[{platform:'webapp', url:virtual, id:base.href}]
         };
         const headers = {'Content-Type':'application/manifest+json'};
@@ -241,7 +258,7 @@
             element.setAttribute('manifest-url', manifestURL);
             element.setAttribute('manual-apple','');
             element.setAttribute('manual-chrome','');
-            element.setAttribute('styles', JSON.stringify({'--tint-color':tint}));
+            element.setAttribute('styles', JSON.stringify({'--tint-color':accent}));
             element.isDialogHidden = true;
             if (cfg.name || manifestURL === virtual) element.setAttribute('name',name);
             if (cfg.description) element.setAttribute('description',cfg.description);
@@ -320,7 +337,7 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, version:release, prefetch, audit, diagnostics, storage:storageAPI,
+        ready, version:release, prefetch, audit, diagnostics, freshness, storage:storageAPI,
         splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
         get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})

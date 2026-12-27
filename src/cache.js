@@ -1,8 +1,8 @@
 // Public page and API policies are shared across all tabs in this app scope.
 const controlledAtLoad = navigator.serviceWorker?.controller?.scriptURL === workerURL;
-const settings = window.PluginPWAConfig?.caching || {};
-const requested = cfg.cache !== 'off' && settings.enabled !== false;
-const explicitCaching = !!window.PluginPWAConfig?.caching ||
+const settings = options.caching || {};
+const requested = cfg.cache !== 'off' && options.caching!==false && settings.enabled !== false;
+const explicitCaching = !!(options.caching || options.shell) ||
     ['cache','pages','precache','instant','assetOrigins','assetPaths','prefetch','navigation',
         'offlinePage','offlineTitle','offlineMessage','offlineRetry','offlineColor'].some(k => cfg[k] !== undefined);
 let connected = false, enabled = false, registration, staging, refreshing;
@@ -69,7 +69,7 @@ async function configureCache(generated) {
     for (const field of ['Page','Title','Message','Retry','Color']) {
         if (cfg['offline'+field]) offline[field.toLowerCase()]=cfg['offline'+field];
     }
-    const config = {...settings, rules, virtual:generated, enabled:requested,offline,
+    const config = {...settings, rules, virtual:generated, enabled:requested,offline,shell:options.shell,
         navigation:instantNavigation,
         instant:cfg.instant === undefined ? settings.instant : !['off','false'].includes(cfg.instant),
         assetOrigins:[...words(cfg.assetOrigins),...(settings.assetOrigins || [])],
@@ -78,8 +78,8 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol',{protocol:5})!==5) throw Error('Waiting for the new worker.');
-    const policy = {config,...resources,protocol:5,loader:script.src};
+    if (controlledAtLoad && await askWorker('protocol',{protocol:6},2200)!==6) throw Error('Waiting for the new worker.');
+    const policy = {config,...resources,protocol:6,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;
@@ -115,6 +115,19 @@ const cacheAPI = Object.freeze({
     precache:urls=>requestCache('precache',urls),
     refresh:urls=>requestCache('refresh',urls)
 });
+// The caller can recheck the same response as time passes, without reading its body.
+function freshness(response) {
+    const headers=response?.headers;
+    const source=headers?.get('X-Plugin-PWA-Source');
+    const time=Number(headers?.get('X-Plugin-PWA-Time'));
+    const until=Number(headers?.get('X-Plugin-PWA-Fresh-Until'));
+    if (!response?.ok || !['network','cache'].includes(source) ||
+        !Number.isFinite(time) || time<=0 || !Number.isFinite(until) || until<time) {
+        return {source:'unknown',time:null,age:null,stale:true};
+    }
+    const now=Date.now();
+    return {source,time,age:Math.max(0,now-time),stale:now<time || now>=until};
+}
 const updateAPI = Object.freeze({
     get waiting(){return !!registration?.waiting;},
     get deferred(){return !!staging;},

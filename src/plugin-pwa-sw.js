@@ -1,7 +1,7 @@
-/* Plugin PWA 0.5.0 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.6.0 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.5.0';
+const release = '0.6.0';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -89,24 +89,32 @@ function outsideKind(url,cfg) {
         [...url.searchParams].every(([k,v])=>['family','display','subset'].includes(k) && v.length<=500))
         return 'style';
 }
-function safeURL(url, outside) {
+function safeURL(url, outside, mappedAsset) {
     if ((!url.href.startsWith(base) && !outside) || url.username || url.password || url.hash ||
         resources.has(url.href) || (url.origin===self.location.origin && url.pathname===self.location.pathname)) return false;
     let path;
     try { path = decodeURIComponent(url.pathname); } catch { return false; }
     if (denied.test(path) || /[%\\;]|\/\./.test(path)) return false;
     if (!url.search || outside==='style') return true;
-    return extensions.test(path) && [...url.searchParams].every(([k,v]) =>
+    return (mappedAsset || extensions.test(path)) && [...url.searchParams].every(([k,v]) =>
         /^(v|ver|version|hash)$/.test(k) && /^[a-z0-9_.-]{1,80}$/i.test(v));
 }
 function policy(input = {}) {
     const access = {
+        assetRoutes:{},
         assetOrigins:[...new Set((input.assetOrigins||[]).map(assetOrigin))],
         assetPaths:[...new Set((input.assetPaths||[]).map(assetFolder))]
     };
+    for (const [path,type] of Object.entries(input.assetRoutes || {})) {
+        const url=new URL(path,base);
+        if (!['script','style'].includes(type) || !safeURL(url) || url.search ||
+            !/^[a-z0-9_-]+$/i.test(url.pathname.split('/').pop()))
+            throw Error('Use an exact, in-scope extensionless script or style path.');
+        access.assetRoutes[url.pathname]=type;
+    }
     function locationFor(path) {
         const url = new URL(path,base);
-        if (!safeURL(url,outsideKind(url,access))) throw Error('URL excluded or outside the public asset allowlist.');
+        if (!safeURL(url,outsideKind(url,access),access.assetRoutes[url.pathname])) throw Error('URL excluded or outside the public asset allowlist.');
         return url.href;
     }
     const rules = {};
@@ -120,7 +128,33 @@ function policy(input = {}) {
         if (!strategies.includes(strategy)) throw Error('Unknown caching strategy.');
         const maxAge = duration(item.maxAge,kind === 'asset' ? DAY : 300000);
         const maxStale = duration(item.maxStale,kind === 'asset' ? 30*DAY : DAY);
-        rules[key] = {kind,strategy,maxAge,maxStale,timeout:duration(item.timeout,1800)};
+        if (access.assetRoutes[new URL(key).pathname] && kind!=='asset') throw Error('Conflicting asset route.');
+        rules[key] = {kind,strategy,maxAge,maxStale,timeout:duration(item.timeout,1800),
+            freshness:kind==='json' && item.freshness===true};
+    }
+    let shell=null;
+    if (input.shell) {
+        if (!Array.isArray(input.shell.routes)) throw Error('Provide shell.routes as an array of public paths.');
+        const pageURL=path=>{
+            if (typeof path!=='string' || !path || /[*?#]/.test(path)) throw Error('Use exact public shell paths.');
+            const url=new URL(locationFor(path));
+            if (!url.href.startsWith(base) || extensions.test(url.pathname) || access.assetRoutes[url.pathname] ||
+                (rules[url.href] && rules[url.href].kind!=='page')) throw Error('Invalid public shell path.');
+            return url;
+        };
+        const page=pageURL(input.shell.url || './');
+        const routes=new Set();
+        for (const path of input.shell.routes || []) {
+            const url=pageURL(path);
+            const plain=url.href.replace(/\/$/,'');
+            for (const candidate of [plain,plain+'/']) {
+                if (!candidate.startsWith(base) || candidate===page.href) continue;
+                if (rules[candidate]) throw Error('A shell alias cannot have its own rule.');
+                routes.add(pageURL(candidate).href);
+            }
+        }
+        shell={url:page.href,routes:[...routes]};
+        rules[page.href] ||= {kind:'page',strategy:'network-first',maxAge:300000,maxStale:DAY,timeout:duration(input.timeout,1800)};
     }
     const offline={};
     for (const field of ['title','message','retry']) {
@@ -128,17 +162,19 @@ function policy(input = {}) {
         if (typeof text==='string' && text.trim()) offline[field]=text.trim().slice(0,field==='message'?600:100);
     }
     if (/^#[0-9a-f]{6}$/i.test(input.offline?.color)) offline.color=input.offline.color;
-    const precache=new Set((input.precache || []).map(locationFor));
+    const precache=new Set((input.precache || []).map(path=>shellKey(shell,locationFor(path))));
+    if (shell) precache.add(shell.url);
     if (input.offline?.page) {
         const page=locationFor(input.offline.page);
-        if (!page.startsWith(base) || new URL(page).search || (rules[page] && rules[page].kind!=='page'))
+        if (!page.startsWith(base) || new URL(page).search || shell?.routes.includes(page) ||
+            access.assetRoutes[new URL(page).pathname] || (rules[page] && rules[page].kind!=='page'))
             throw Error('Choose a public offline page in this app folder.');
         offline.page=page;
         rules[page] ||= {kind:'page',strategy:'network-first',maxAge:DAY,maxStale:30*DAY,timeout:1800};
         precache.add(page);
     }
     return {
-        ...access,release,offline,navigation:input.navigation===true,
+        ...access,release,offline,shell,navigation:input.navigation===true,
         instant:input.instant===true,enabled:input.enabled !== false, virtual:!!input.virtual,
         version:String(input.version || '1'), rules, assets:input.assets !== false, pages:input.pages !== false,
         maxEntries:bounded(input.maxEntries,100,500),maxBytes:bounded(input.maxBytes,25*MiB,100*MiB),
@@ -147,10 +183,15 @@ function policy(input = {}) {
     };
 }
 
+function shellKey(shell,url) {
+    return shell?.routes.includes(url) ? shell.url : url;
+}
 function route(cfg, url, request) {
     if (!cfg?.enabled) return;
     const outside = outsideKind(url,cfg);
-    if (!safeURL(url,outside)) return;
+    const mapped=url.href.startsWith(base) && cfg.assetRoutes?.[url.pathname];
+    if (!safeURL(url,outside,mapped)) return;
+    if (mapped && request && request.destination!==mapped) return;
     if (outside && request && (request.destination !== outside ||
         (request.credentials==='include' && request.mode==='cors'))) return;
     const explicit = cfg.rules[url.href];
@@ -158,10 +199,10 @@ function route(cfg, url, request) {
     if (explicit) {
         if (request && (page !== (explicit.kind === 'page') ||
             (explicit.kind === 'json' && request.destination))) return;
-        return {...explicit,approved:true,outside};
+        return {...explicit,approved:true,outside,mapped};
     }
-    if (cfg.assets && (outside || extensions.test(url.pathname)) && (!request || assetDestinations.has(request.destination))) {
-        return {kind:'asset',outside,strategy:'cache-first',maxAge:DAY,maxStale:30*DAY,timeout:cfg.timeout};
+    if ((mapped || (cfg.assets && (outside || extensions.test(url.pathname)))) && (!request || assetDestinations.has(request.destination))) {
+        return {kind:'asset',outside,mapped,strategy:'cache-first',maxAge:DAY,maxStale:30*DAY,timeout:cfg.timeout};
     }
     if (!outside && cfg.pages && !url.search && (page || !request)) {
         return {kind:'page',strategy:'network-first',maxAge:300000,maxStale:DAY,timeout:cfg.timeout};
@@ -177,6 +218,8 @@ function eligibility(response, rule) {
         /attachment/i.test(response.headers.get('Content-Disposition')||'') ||
         (vary && vary.split(',').some(h => !['accept-encoding',...(rule.outside?['origin']:[])].includes(h.trim().toLowerCase())))) return false;
     const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (rule.mapped==='style') return type==='text/css';
+    if (rule.mapped==='script') return /^(text|application)\/(x-)?javascript$/.test(type);
     if (rule.outside === 'image') return /^image\//.test(type);
     if (rule.outside === 'font') return /^(?:font\/|application\/(?:font-woff|x-font-ttf|x-font-opentype))/.test(type);
     if (rule.outside === 'style') return type === 'text/css';
@@ -237,6 +280,22 @@ async function measure(response, limit, json) {
     if (json) JSON.parse(content + decoder.decode());
     return bytes;
 }
+function freshnessWindow(response,rule) {
+    const limit=/(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(response.headers.get('Cache-Control')||'');
+    const fresh=limit ? Math.min(rule.maxAge,Number(limit[1])*1000) : rule.maxAge;
+    const age=rule.freshness ? Number(response.headers.get('Age')) : 0;
+    const time=Date.now()-(Number.isFinite(age) && age>0 ? age*1000 : 0);
+    return {time,freshUntil:time+fresh};
+}
+function annotatedJSON(response,source,meta) {
+    const headers=new Headers(response.headers);
+    headers.delete('Content-Length');
+    headers.delete('Content-Encoding');
+    headers.set('X-Plugin-PWA-Source',source);
+    headers.set('X-Plugin-PWA-Time',String(meta.time));
+    headers.set('X-Plugin-PWA-Fresh-Until',String(meta.freshUntil));
+    return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
 async function metadata(url,response,cfg,rule) {
     const bytes = await measure(response.clone(),Math.min(cfg.maxBytes,5*MiB),rule.kind === 'json');
     if (!bytes) return null;
@@ -247,9 +306,7 @@ async function metadata(url,response,cfg,rule) {
         (/\.css$/i.test(path) && !/text\/css/i.test(type)) ||
         (imageFile.test(path) && !/^image\//i.test(type)) ||
         (fontFile.test(path) && !/font/i.test(type)))) return null;
-    const limit = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(response.headers.get('Cache-Control')||'');
-    const fresh = limit ? Math.min(rule.maxAge,Number(limit[1])*1000) : rule.maxAge;
-    const time = Date.now(), freshUntil = time+fresh;
+    const {time,freshUntil}=freshnessWindow(response,rule);
     const core = !!(cfg.precache.includes(url) || url===base || url===cfg.loader);
     return {url,slot:slotFor(cfg),kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale,core};
 }
@@ -321,7 +378,7 @@ async function warm(cfg, urls, force = false) {
         while (queue.length) {
             const path = queue.shift();
             try {
-                const url = new URL(path,base);
+                const url = new URL(shellKey(cfg.shell,new URL(path,base).href));
                 const rule = route(cfg,url);
                 if (!rule) { result.skipped.push(path); continue; }
                 const old = !force && await read(url.href,rule);
@@ -368,6 +425,7 @@ p{margin:0 0 24px;color:#465459}a{display:inline-block;padding:13px 24px;font-we
 async function serve(request, cfg, rule, background) {
     const url = request.url, epoch = generation;
     const cached = await read(url,rule).catch(()=>null);
+    if (cached && rule.freshness) cached.response=annotatedJSON(cached.response,'cache',cached.meta);
     // A newly activated worker needs the matching loader to run the migration.
     // Leave the previous offline script in place until configure() publishes.
     if (cfg.release!==release && request.destination==='script' &&
@@ -424,6 +482,8 @@ async function serve(request, cfg, rule, background) {
         } else {
             background(refill(url,cfg,rule));
         }
+        if (rule.freshness && eligibility(response,rule))
+            return annotatedJSON(response,'network',freshnessWindow(response,rule));
         return response;
     })().catch(fallback);
     if (!cached || !rule.timeout) return task;
@@ -440,6 +500,14 @@ async function handle(request,background) {
     if (resources.has(request.url) && cfg?.virtual !== false) {
         const stored = await caches.match(request.url,{cacheName:installBucket}).catch(()=>null);
         if (stored) return stored;
+    }
+    // Only declared document navigations share HTML. Keep the address bar and
+    // all ordinary fetch calls, query strings and unrelated pages untouched.
+    if (request.mode==='navigate' && cfg?.enabled && cfg.shell?.routes.includes(request.url)) {
+        const target=new URL(cfg.shell.url);
+        const shellRequest=new Request(target,{credentials:'omit',cache:request.cache,
+            redirect:'error',referrerPolicy:'no-referrer',signal:request.signal});
+        return serve(shellRequest,cfg,route(cfg,target),background);
     }
     const rule = route(cfg,new URL(request.url),request);
     return rule ? serve(request,cfg,rule,background) : fetch(request);
@@ -490,7 +558,7 @@ function requiredURLs(data,cfg,prior) {
     }
     for (const path of [base,data.document]) {
         if (!path) continue;
-        const url=new URL(path,base);
+        const url=new URL(shellKey(cfg.shell,new URL(path,base).href));
         const rule=route(cfg,url);
         if (rule?.kind==='page' && (rule.approved || prior.some(e=>e.url===url.href && e.kind==='page')))
             required.add(url.href);
@@ -534,9 +602,9 @@ async function prepare(cfg,paths) {
 let configurations = Promise.resolve();
 async function configure(data) {
     const prev=await configuration();
-    if (prev && data.protocol!==5) return {enabled:prev.enabled,changed:false};
+    if (prev && data.protocol!==6) return {enabled:prev.enabled,changed:false};
     const cfg=policy(data.config);
-    if (data.loader && safeURL(new URL(data.loader))) cfg.loader=data.loader;
+    if (data.loader && route(cfg,new URL(data.loader))?.kind==='asset') cfg.loader=data.loader;
     const priorPolicy={...prev};
     delete priorPolicy.slot;
     if (JSON.stringify(priorPolicy)===JSON.stringify(cfg)) return {enabled:cfg.enabled,changed:false};
@@ -574,7 +642,7 @@ async function configure(data) {
 // Verify both the index and actual stored responses. Do not fetch, repair,
 // prune or publish anything during inspection.
 async function inspect(cfg,data) {
-    const start=new URL(data.start || base,base).href;
+    const start=shellKey(cfg.shell,new URL(data.start || base,base).href);
     const required=new Set([start,...cfg.precache,...(data.critical || [])]);
     if (cfg.loader) required.add(cfg.loader);
     const entriesByURL=new Map((await entries('getAll')).filter(row=>row.until>=Date.now())
@@ -594,7 +662,7 @@ async function inspect(cfg,data) {
 }
 async function command(data,background) {
     // Keep old clients functional offline without allowing policy downgrades.
-    if (data.action === 'protocol') return [4,5].includes(data.protocol) ? data.protocol : 3;
+    if (data.action === 'protocol') return [4,5,6].includes(data.protocol) ? data.protocol : 3;
     if (data.action === 'configure') {
         const update = configurations.then(()=>configure(data));
         configurations=update.catch(()=>{});
@@ -643,7 +711,8 @@ async function command(data,background) {
         const assets = paths.filter(path => {
             try {
                 const url = new URL(path,base);
-                return extensions.test(url.pathname) || !!outsideKind(url,cfg);
+                return extensions.test(url.pathname) || !!outsideKind(url,cfg) ||
+                    (url.href.startsWith(base) && !!cfg.assetRoutes?.[url.pathname]);
             } catch { return false; }
         });
         const current = typeof data.document === 'string' ? [data.document] : [];

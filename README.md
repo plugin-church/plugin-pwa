@@ -1,9 +1,11 @@
-# Plugin PWA · 0.5.0
+# Plugin PWA · 0.6.0
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
 [Offline guide and configuration](docs/offline.md) · [Client script](dist/plugin-pwa.js) · [Service worker](dist/plugin-pwa-sw.js)
 
+- [Configure shared app pages, extensionless assets and JSON freshness](docs/configuration.md)
+- [Install the optional WordPress adapter](integrations/wordpress/README.md) or [download the plugin ZIP](integrations/wordpress/plugin-pwa-wordpress.zip?raw=true)
 - [Run a readiness check, inspect offline files and store preferences](docs/utilities.md)
 - [Prefetch public links, enable instant navigation and customize the offline screen](docs/navigation.md)
 - [Generate iOS launch images](#ios-launch-images), [protect offline copies during updates](docs/offline.md#updates) and [cache external images and fonts](docs/offline.md#images-and-fonts-outside-the-app)
@@ -137,8 +139,8 @@ If another browser process, crawler or device requests a generated URL directly,
 The package includes the built scripts, editable source, a loopback demo and tests. The bundled [pwa-install component](https://github.com/khmyznikov/pwa-install) is pinned at 0.7.0. Its browser bundle and notices are included locally. No runtime CDN request is needed. Third-party notices are in `vendor/NOTICES.txt` and the built client script. Keep those notices with any redistribution.
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
-- To test an upgrade from 0.2.0, 0.3.0 or 0.4.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
+- To test an upgrade from 0.2.0, 0.3.0, 0.4.0 or 0.5.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 

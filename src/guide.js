@@ -7,7 +7,7 @@ function createGuide() {
     const dialog = document.createElement('dialog');
     dialog.id = 'sheet';
     dialog.setAttribute('aria-labelledby', 'sheet-title');
-    dialog.style.setProperty('--teal', tint);
+    dialog.style.setProperty('--teal', accent);
     const head = document.createElement('div');
     head.className = 'sheet-head';
     const h = document.createElement('h2');
