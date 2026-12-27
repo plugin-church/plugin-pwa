@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.1.0 preview · classic browser script */
+/* Plugin PWA · 0.2.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -116,8 +116,11 @@
         await cache.put(virtual, new Response(JSON.stringify(manifest), {headers}));
     }
 
+    /*::cache::*/
+
     async function attachManifest() {
-        if (linkedManifest()) return linkedManifest().href;
+        const existing = linkedManifest()?.href;
+        if (existing && !explicitCaching) return existing;
         const sw = navigator.serviceWorker;
         if (!sw || !window.isSecureContext || !window.caches)
             throw new Error('Automatic manifest generation needs HTTPS or localhost and storage.');
@@ -131,7 +134,7 @@
             if (reg.scope !== base.href || [reg.active, reg.waiting, reg.installing].some(w => w && w.scriptURL !== workerURL))
                 throw new Error('Another app already uses this scope. Keeping its service worker.');
         }
-        await generate();
+        if (!existing) await generate();
         await sw.register(workerURL, {scope:base.href});
         if (sw.controller?.scriptURL !== workerURL) {
             await new Promise((resolve,reject) => {
@@ -147,6 +150,9 @@
                 changed();
             });
         }
+        try {
+            await configureCache(!existing);
+        } catch (error) { warning(error); }
         if (linkedManifest()) return linkedManifest().href;
         const link = document.createElement('link');
         link.rel = 'manifest';
@@ -253,9 +259,16 @@
     async function init() {
         await domReady;
         identify();
+        connectionChanged();
         updateControls();
         try {
-            manifestURL = await attachManifest();
+            try {
+                manifestURL = await attachManifest();
+            } catch (error) {
+                if (!linkedManifest()) throw error;
+                warning(error);
+                manifestURL = linkedManifest().href;
+            }
             if (mode !== 'off' && !installed()) {
                 await Promise.race([detectRelated(), new Promise(r => setTimeout(r,1200))]);
                 if (!installed()) mountInstaller();
@@ -292,7 +305,7 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, install:Object.freeze({show, setReminders, refresh:updateControls,
+        ready, cache:cacheAPI, get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });
 })();

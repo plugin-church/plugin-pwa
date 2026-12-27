@@ -6,7 +6,7 @@
 <meta name="application-name" content="Field Notes">
 <meta name="theme-color" content="#164c43">
 <title>Field Notes · App settings</title>
-<script defer src="./plugin-pwa.js" data-description="A pocket guide to the outdoors." data-install-description="Add Field Notes to your home screen to open it in one tap." data-delay="1600"></script>
+<script defer data-pages="./" src="./plugin-pwa.js" data-description="A pocket guide to the outdoors." data-install-description="Add Field Notes to your home screen to open it in one tap." data-delay="1600"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#163d35;background:#f6f7f2;font:16px/1.45 system-ui,sans-serif}
@@ -27,6 +27,10 @@ small{font-size:13px;display:block;color:#587366;margin-top:3px}
 [hidden]{display:none!important}
 #installed{padding:20px;display:none}
 section:has([data-pwa-install][hidden]) #installed{display:block}
+.storage{margin-top:22px;padding:17px;display:flex;align-items:flex-start;gap:14px;background:#e5efe6;border:0;box-shadow:none}
+.storage strong{font-size:15px}
+.storage svg{margin-top:2px}
+[data-pwa-offline]{display:block;margin:0 0 16px;color:#6a4d15;font-weight:600}
 footer{margin-top:30px;color:#637970;font-size:13px}
 </style>
 </head>
@@ -35,6 +39,7 @@ footer{margin-top:30px;color:#637970;font-size:13px}
 <header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 19 7-14 4 9 3-6 6 11M2 19h20M6 11l3 1 2-2"/></svg>Field Notes</header>
 <h1>App settings</h1>
 <p>Keep your pocket guide within reach.</p>
+<span data-pwa-offline hidden role="status">You’re offline</span>
 <section>
 <button type="button" data-pwa-install aria-haspopup="dialog">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -48,7 +53,36 @@ Install Field Notes
 </label>
 <div id="installed" role="status">Field Notes is installed.</div>
 </section>
+<section class="storage">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H5a4 4 0 0 1-1-8 7 7 0 0 1 13.5-1A4.5 4.5 0 0 1 19 18h-2M9 16l2 2 4-5"/></svg>
+<div role="status"><strong id="state">Checking offline access…</strong><small id="tip"></small></div>
+</section>
 <footer>Plugin PWA · Standalone demo</footer>
 </main>
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+    const state = document.querySelector('#state');
+    const tip = document.querySelector('#tip');
+    try {
+        const cache = PluginPWA.cache;
+        await cache.ready;
+        const {entries} = await cache.info();
+        const root = new URL('./', location.href).href;
+        if (![root, root+'plugin-pwa.js'].every(url => entries.some(row=>row.url===url))) throw Error();
+        state.textContent = 'Available offline';
+        function updateHint() {
+            tip.textContent = navigator.onLine
+                ? 'Try switching to airplane mode and reopening this page.'
+                : 'This page opened from a copy saved on your device.';
+        }
+        updateHint();
+        window.addEventListener('online', updateHint);
+        window.addEventListener('offline', updateHint);
+    } catch {
+        state.textContent = 'No saved copy yet';
+        tip.textContent = 'Open this demo online at its folder URL to save a copy.';
+    }
+});
+</script>
 </body>
 </html>

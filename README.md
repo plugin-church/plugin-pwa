@@ -1,6 +1,19 @@
-# Plugin PWA · Install preview 0.1.0
+# Plugin PWA · 0.2.0
 
-Add an install prompt to an existing website using a classic browser script. This preview handles the install experience, app metadata and icons. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
+Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
+
+[Offline guide and configuration](docs/offline.md) · [Client script](dist/plugin-pwa.js) · [Service worker](dist/plugin-pwa-sw.js)
+
+## Quick start
+
+Copy the two files from `dist/` into the site's public root over HTTPS. On a public static homepage use the following markup.
+
+```html
+<script defer src="/plugin-pwa.js" data-pages="./"></script>
+<p hidden data-pwa-offline role="status">You’re offline.</p>
+```
+
+Leave out `data-pages` if the server already marks public HTML with `Cache-Control: public`. Only opt in pages that are safe for everyone. Public assets are cached automatically. Existing `fetch()` calls can use [exact public JSON rules](docs/offline.md#public-apis-and-custom-rules). Private and no-store responses remain excluded. There is no offline form submission or media downloading.
 
 ## Try the demo
 
@@ -16,7 +29,7 @@ Copy both files from `dist/` into the public directory you want to install. Serv
 
 For an app at `/app/`, put both files in that directory and use `src="/app/plugin-pwa.js"`. The app starts there and uses that URL for its stable ID and scope. The script stays inactive outside its scope and inside embedded frames. A normal static file host works.
 
-**Already have a linked manifest?** Keep it. The install UI can run with just the client script in that case. Plugin PWA leaves the linked manifest and existing service worker in place. Remove any duplicate install prompt before enabling automatic prompts.
+**Already have a linked manifest?** Keep it. The install UI can run with just the client script in that case. Add `data-cache="on"` for runtime caching if no other worker owns the scope. Plugin PWA keeps your manifest and leaves unrelated workers in place. Remove any duplicate install prompt before enabling automatic prompts.
 
 **Already have a service worker without a manifest?** The library skips registration if another worker has an overlapping scope. Provide an ordinary manifest link to use the install UI without changing your worker. Inspect the browser console for setup warnings.
 
@@ -80,7 +93,7 @@ The page saves a generated manifest and two PNG icons in a scope-specific Cache 
 - `plugin-pwa-192.png`
 - `plugin-pwa-512.png`
 
-Reserve these paths for the library. All other requests pass through. The preview caches only those three generated resources. Offline pages, feeds, private data, form handling and push notifications are outside this release. Keep the same public settings on every page in the scope.
+Reserve these paths for the library. Runtime caching is separate from these three installation resources. The [offline guide](docs/offline.md) covers caching strategies, expiration, refresh, events and safety limits. Keep the same public settings on every page in the scope.
 
 If another browser process, crawler or device requests a generated URL directly, it may receive a 404. For a public URL that works outside the controlling worker, link a physical or server-generated manifest with publicly hosted icons from the start. Existing linked manifests remain authoritative. Browser storage can be cleared or evicted.
 
@@ -89,8 +102,8 @@ If another browser process, crawler or device requests a generated URL directly,
 The package includes the built scripts, editable source, a loopback demo and tests. The bundled [pwa-install component](https://github.com/khmyznikov/pwa-install) is pinned at 0.7.0. Its browser bundle and notices are included locally. No runtime CDN request is needed. Third-party notices are in `vendor/NOTICES.txt` and the built client script. Keep those notices with any redistribution.
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`. To choose a local browser binary, set `CHROMIUM` to its absolute path.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py` and `python3 tests/offline.py`. To choose a local browser binary, set `CHROMIUM` to its absolute path.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
-- For removal, take the script out of the site. Unregister only its own worker for that scope and remove its own cache if retiring the generated resources. Keep unrelated registrations and site data intact.
+- For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 
-This is an installation preview. Automated tests exercise Chromium with simulated mobile environments. They do not confirm native mobile installation or subsequent operating-system updates.
+Automated tests exercise Chromium with simulated mobile environments. They do not confirm native mobile installation or subsequent operating-system updates.

@@ -110,8 +110,13 @@ with preview() as (server, folder), sync_playwright() as p:
         print('PASS installed display and matching related app suppress prompts')
         page = start(None)
         no_offer(page)
+        page.get_by_text('Available offline').wait_for()
+        page.context.set_offline(True)
+        page.reload()
+        page.get_by_text('You’re offline').wait_for()
+        page.get_by_text('Available offline').wait_for()
         page.close()
-        print('PASS desktop stays quiet')
+        print('PASS desktop stays quiet and demo reloads offline')
         (folder/'manual.html').write_text(demo.replace('data-delay="760"', 'data-prompt="manual"'))
         page=start(path='manual.html')
         no_offer(page)
@@ -146,12 +151,19 @@ with preview() as (server, folder), sync_playwright() as p:
         page.close()
         print('PASS delayed native availability replaces an open guide')
         (folder/'custom.webmanifest').write_text(json.dumps({'name':'Existing site','short_name':'Existing','id':'/','start_url':'/'}))
-        (folder/'existing.html').write_text(demo.replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
+        (folder/'existing.html').write_text(demo.replace('data-pages="./"','').replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
         page=start(path='existing.html')
         assert page.locator('link[rel=manifest]').count()==1
         assert page.evaluate('PluginPWA.ready')['manifestURL']==base+'custom.webmanifest'
         assert page.evaluate("navigator.serviceWorker.getRegistrations().then(x=>x.length)") == 0
         page.close()
+        (folder/'adopt.html').write_text(demo.replace('<head>', '<head><link rel="manifest" href="/custom.webmanifest">'))
+        page=start(path='adopt.html')
+        assert page.evaluate("PluginPWA.ready")['manifestURL']==base+'custom.webmanifest'
+        assert page.evaluate("PluginPWA.cache.enabled")
+        assert page.locator('link[rel=manifest]').count()==1
+        page.close()
+        print('PASS explicit caching with existing manifest')
         (folder/'foreign.js').write_text("self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));")
         (folder/'other.html').write_text('<!doctype html><title>Existing worker</title>')
         page=browser.new_page()
