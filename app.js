@@ -102,13 +102,16 @@ function navigate(event) {
         window.scrollTo(0,0);
         $('main').focus({preventScroll:true});
     }
-    if (page==='check') refresh();
+    if (event && page==='check') refresh();
 }
 let inspection = 0;
 async function refresh() {
     const request = ++inspection;
     const report = await pwa?.diagnostics().catch(()=>null);
     if (request!==inspection) return;
+    displayStatus(report);
+}
+function displayStatus(report) {
     const cache = report?.cache;
     const ready = report?.warmed && cache?.enabled && cache.startSaved && cache.missing===0;
     const label = !ready ? 'Check setup' : navigator.onLine ? 'Offline ready' : 'Offline';
@@ -123,14 +126,14 @@ $('#audit').onclick = async function() {
     const list = $('#checks');
     list.textContent = 'Checking…';
     try {
-        const {checks} = await pwa.audit();
+        const {checks,diagnostics} = await pwa.audit();
         list.replaceChildren(...checks.map(check=>{
             const item = document.createElement('li');
             item.textContent = (check.status==='pass'?'✓ ':'! ')+check.message;
             item.className = check.status;
             return item;
         }));
-        await refresh();
+        displayStatus(diagnostics);
     } catch { list.textContent = 'Checks unavailable. Reload while connected.'; }
     finally { this.disabled = false; }
 };
@@ -145,7 +148,8 @@ async function init() {
     collection();
     navigate();
     window.addEventListener('hashchange', navigate);
-    for (const event of ['online','offline','pageshow']) window.addEventListener(event,refresh);
+    for (const event of ['online','offline']) window.addEventListener(event,refresh);
+    window.addEventListener('pageshow',event=>{if (event.persisted) refresh();});
     document.addEventListener('plugin-pwa:cache:refresh',refresh);
     await pwa?.cache.ready;
     await refresh();

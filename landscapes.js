@@ -1,5 +1,5 @@
 // Small, deterministic vector scenes. The same artwork fills the cards and detail views.
-function landscape(id) {
+const landscape = (() => {
     const pine = (x,y,h,fill) => `<path transform="translate(${x} ${y}) scale(${h/100})"
         d="M0-100L-12-68L-6-70L-19-44L-11-48L-24-20L-15-24L-30 0H30L15-24L24-20L11-48L19-44L6-70L12-68Z" fill="${fill}"/>`;
     const woods = (x,y,n,step,h,fill,slope=0) => Array.from({length:n},(_,i)=>
@@ -58,6 +58,7 @@ function landscape(id) {
         ${woods(43,331,7,46,346,'#285844',9)}${woods(550,370,6,48,395,'#285844',-10)}
         <path fill="#e6be72" d="M418 322q-116 44 13 77t21 101H262q239-55 128-91t28-87Z"/>
         ${woods(42,500,4,49,695,'#113b2f')}${woods(606,502,5,55,594,'#113b2f')}`;
-    return `<svg class="scene" aria-hidden="true" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice">
-        ${({lake,coast,canyon,forest})[id]}</svg>`;
-}
+    const scenes = {lake,coast,canyon,forest};
+    return id => `<svg class="scene" aria-hidden="true" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice">
+        ${scenes[id]}</svg>`;
+})();
