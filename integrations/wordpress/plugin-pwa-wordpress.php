@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Plugin PWA for WordPress
  * Description: Loads Plugin PWA in a chosen site folder using WordPress and optional Elementor branding.
- * Version: 0.6.2
+ * Version: 0.6.3
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Plugin Church
@@ -13,7 +13,7 @@ namespace PluginPWA\WordPress;
 defined('ABSPATH') || exit;
 
 const OPTION = 'plugin_pwa_wordpress';
-const VERSION = '0.6.2';
+const VERSION = '0.6.3';
 
 function settings() {
     return array_merge([
@@ -33,26 +33,34 @@ function request_path() {
 // Serve the unmodified, local JS files at the app scope. No root worker,
 // rewrite flush, generated PHP inside JS, or changes to content cache headers.
 function serve_assets() {
-    if (!settings()['enabled']) return;
     $path = request_path();
-    $base = scope_path();
-    foreach (['plugin-pwa.js', 'plugin-pwa-sw.js'] as $name) {
-        if ($path !== $base . $name) continue;
-        $file = __DIR__ . '/assets/' . $name;
-        if (!is_readable($file)) { status_header(404); exit; }
-        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-        if (!in_array($method, ['GET','HEAD'], true)) {
-            status_header(405);
-            header('Allow: GET, HEAD');
-            exit;
-        }
-        status_header(200);
-        header('Content-Type: application/javascript; charset=UTF-8');
-        header('X-Content-Type-Options: nosniff');
-        header('Cache-Control: ' . ($name === 'plugin-pwa-sw.js' ? 'no-cache' : 'public, max-age=3600'));
-        if ($method === 'GET') readfile($file);
+    $name = basename((string) $path);
+    if (!in_array($name, ['plugin-pwa.js','plugin-pwa-sw.js'], true) ||
+        !settings()['enabled'] || $path !== scope_path() . $name) return;
+    $file = __DIR__ . '/assets/' . $name;
+    if (!is_readable($file)) { status_header(404); exit; }
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (!in_array($method, ['GET','HEAD'], true)) {
+        status_header(405);
+        header('Allow: GET, HEAD');
         exit;
     }
+    status_header(200);
+    header('Content-Type: application/javascript; charset=UTF-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: ' . ($name === 'plugin-pwa-sw.js' ? 'no-cache' : 'public, max-age=3600'));
+    // A browser checking for worker updates can reuse the exact same bytes.
+    $tag = '"' . hash_file('sha256', $file) . '"';
+    header('ETag: W/' . $tag);
+    $validators = explode(',', wp_unslash($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+    foreach ($validators as $candidate) {
+        if (in_array(trim($candidate), ['*', $tag, 'W/' . $tag], true)) {
+            status_header(304);
+            exit;
+        }
+    }
+    if ($method === 'GET') readfile($file);
+    exit;
 }
 add_action('init', __NAMESPACE__ . '\\serve_assets', 1);
 

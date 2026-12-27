@@ -138,6 +138,23 @@ with preview() as (server, folder), sync_playwright() as p:
         assert page.locator('pwa-install').count()==0
         page.close()
         print('PASS manual and disabled modes')
+        page=start(android, "Object.defineProperty(navigator,'install',{value:undefined});",path='manual.html')
+        assert not page.locator('pwa-install').count()
+        page.evaluate("""() => {
+            const e=new Event('beforeinstallprompt',{cancelable:true});
+            e.platforms=['web']; e.prompt=()=>{window.calls=(window.calls||0)+1};
+            e.userChoice=Promise.resolve({outcome:'accepted',platform:'web'});
+            window.dispatchEvent(e);
+            if (!e.defaultPrevented) throw Error('lost prompt');
+        }""")
+        assert not page.locator('pwa-install').count()
+        page.locator('[data-pwa-install]').click()
+        page.wait_for_function("offers.includes('component')")
+        assert not page.evaluate('!!window.calls')
+        page.locator('pwa-install button.install:visible').first.click()
+        page.wait_for_function('window.calls===1')
+        page.close()
+        print('PASS deferred Android installer retains the native prompt until an explicit install tap')
         sub = folder/'reader'
         sub.mkdir()
         for part in ['plugin-pwa.js','plugin-pwa-sw.js','demo.css','demo.js']:

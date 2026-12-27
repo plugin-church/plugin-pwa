@@ -50,9 +50,11 @@ function observeWorker(reg) {
     observeInstalling();
     announce();
 }
-function initialResources() {
+function initialResources(criticalOnly=false) {
     const optional = [], critical = new Set([script.src]);
-    for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
+    const selector = 'link[rel~="stylesheet"][href],script[src]';
+    for (const el of document.querySelectorAll(criticalOnly ? selector :
+        selector+',img[src],link[rel~="preload"][as="font"]')) {
         if (el.loading === 'lazy') continue;
         const url = el.currentSrc || el.src || el.href;
         if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.add(url);
@@ -81,7 +83,7 @@ async function configureCache(generated) {
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
     if (controlledAtLoad && await askWorker('protocol',{protocol:7},2200)!==7) throw Error('Waiting for the new worker.');
-    const policy = {config,...resources,protocol:7,loader:script.src};
+    const policy = {config,critical:resources.critical,document:resources.document,protocol:7,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;
@@ -92,7 +94,7 @@ async function configureCache(generated) {
         return {saved:[], skipped:result.failed};
     }
     if (controlledAtLoad && !result.changed) resources.document=null;
-    const report = await askWorker('start', resources);
+    const report = await askWorker('start', {urls:resources.urls,document:resources.document});
     enableLinks();
     return report;
 }
@@ -176,7 +178,7 @@ function synchronize(reason) {
             }
             return;
         }
-        const result = await requestCache('refresh');
+        const result = await askWorker('refresh',{reconnect:reason==='online'});
         emit('cache:refresh',{reason,...result});
     })().catch(warning).finally(()=>{
         refreshing=null;

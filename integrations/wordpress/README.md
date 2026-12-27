@@ -12,7 +12,7 @@ This optional plugin reads branding on the server and supplies a normal `window.
 4. Enable offline startup only for a public start page that is the same for all visitors. The plugin honors server cache restrictions. Check for another service worker, install prompt or splash generator in the folder before enabling the adapter.
 5. Enable the plugin for that folder and save. Load the page over HTTPS and run `await PluginPWA.audit()` in the browser console. Test a reload offline and a fresh Home Screen install on iOS and Android.
 
-The plugin serves `plugin-pwa.js` and `plugin-pwa-sw.js` under that folder, so reserve those names. If the host handles .js URLs directly and returns a 404, copy the two files from the ZIP’s assets directory into the public app folder or route those two requests to WordPress. The site must already provide its own landing page.
+The plugin serves `plugin-pwa.js` and `plugin-pwa-sw.js` under that folder, so reserve those names. If the host handles .js URLs directly and returns a 404, copy the two files from the ZIP’s assets directory into the public app folder or route those two requests to WordPress. The site must already provide its own landing page. When WordPress serves the scripts, each response includes an ETag. A browser rechecking an unchanged script can receive a 304 response without downloading it again.
 
 ## How branding is selected
 
@@ -60,4 +60,4 @@ For existing apps, keep one worker registration per scope, one install UI and on
 
 ## Maintenance
 
-From the repository root, run `python3 build.py` followed by `python3 integrations/wordpress/package.py`. The latter builds a deterministic ZIP from the PHP adapter and the matching standalone distribution. To run the optional PHP checks, activate this ZIP in an isolated WordPress test site without Elementor and run `php tests/wordpress.php /path/to/wp-load.php`. The test uses WordPress APIs and a simulated Elementor kit.
+For a release, run `npm ci --ignore-scripts` and then `npm run build` from the repository root. To package the PHP adapter with the current files in `dist/` alone, run `python3 integrations/wordpress/package.py`. To run the optional PHP checks, activate this ZIP in an isolated WordPress test site without Elementor and run `php tests/wordpress.php /path/to/wp-load.php`. The test uses WordPress APIs and a simulated Elementor kit.

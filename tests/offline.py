@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
 hits, errors = [], []
+started, release_styles = threading.Event(), threading.Event()
 state = {'version':1,'delay':0,'status':200,'note':1,'api':200,'revision':'A','limit':50}
 public = 'public, max-age=600'
 rules = [
@@ -73,6 +74,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/bad':return self.reply('{invalid','application/json')
         if path=='/oversize.svg':return self.reply('x'*(5*1024*1024+1),'image/svg+xml')
         if path=='/redirect':return self.reply('',status=302,headers={'Location':'/login'})
+        if path.startswith('/slow-style-'):
+            started.set()
+            release_styles.wait(5)
         if path.endswith('.css'):return self.reply('a{color:blue}','text/css')
         data={'note':state['note'],'signed':signed}
         cc={'/draft':'no-store','/me':'private','/nocache':'no-cache'}.get(path,public)
@@ -156,13 +160,16 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as httpd, tempfile.TemporaryDi
             document.addEventListener('plugin-pwa:cache:update',e=>updated.push(e.detail.url));
             document.addEventListener('plugin-pwa:cache:refresh',()=>window.refreshed=true,{once:true});}""")
         state['note']=2
-        state['offline']=False
+        # Connectivity can be reported before the origin is reachable.
         ctx.set_offline(False)
+        page.wait_for_function('navigator.onLine')
+        page.wait_for_timeout(300)
+        state['offline']=False
         # Wait for the entire reconnect batch before testing a separate revalidation.
         page.wait_for_function("window.refreshed && updated.includes(location.origin+'/feed')")
         assert number(page,'feed')==2
         assert not page.locator('[data-pwa-offline]').is_visible()
-        print('PASS reconnect refreshes saved public data and emits update events')
+        print('PASS reconnect handles a temporarily unreachable origin and emits update events')
         page.evaluate("updated.length=0")
         state['note']=3
         assert number(page,'notes')==2
@@ -235,6 +242,22 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as httpd, tempfile.TemporaryDi
         page.evaluate("PluginPWA.cache.refresh('feed')")
         assert 'feed' not in urls(page)
         state['privateFeed']=False
+
+        report=page.evaluate("""PluginPWA.cache.refresh(['./alias.css',location.origin+'/alias.css'])""")
+        assert len(report['saved'])==1 and sum(h[1]=='/alias.css' for h in hits)==1,report
+        print('PASS duplicate absolute and relative URLs use a single fetch and write')
+        page.evaluate("""() => {
+            window.inFlight=PluginPWA.cache.precache(Array.from({length:12},(_,i)=>'./slow-style-'+i+'.css'))
+        }""")
+        assert started.wait(4)
+        page.evaluate("PluginPWA.cache.clear()")
+        release_styles.set()
+        result=page.evaluate("inFlight")
+        assert not result['saved'] and len(result['skipped'])==12 and not urls(page),result
+        print('PASS clearing the cache cancels the rest of an in-flight batch')
+        # A new batch may repopulate storage. Opting out must still remove it.
+        page.evaluate("PluginPWA.cache.precache('./style.css?v=5')")
+        assert 'style.css?v=5' in urls(page)
         state['disabled']=True
         page.reload()
         ready(page)

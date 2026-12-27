@@ -1,7 +1,7 @@
-/* Plugin PWA 0.6.2 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.6.3 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.6.2';
+const release = '0.6.3';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -12,7 +12,7 @@ const MiB = 1024 * 1024;
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
 // Only metadata lives here. Keep original Response objects intact in Cache Storage.
-let opening;
+let opening, indexPromise, configPromise;
 function database() {
     if (!opening) opening = new Promise((resolve,reject) => {
         const request = indexedDB.open(namespace,1);
@@ -22,7 +22,9 @@ function database() {
         };
         request.onsuccess = () => {
             const db = request.result;
-            db.onversionchange = () => { db.close(); opening = null; };
+            const reset = () => { opening = indexPromise = configPromise = null; };
+            db.onversionchange = () => { db.close(); reset(); };
+            db.onclose = reset;
             resolve(db);
         };
         request.onerror = () => { opening = null; reject(request.error); };
@@ -38,10 +40,25 @@ async function dbOp(table, method, ...params) {
         tx.onabort = () => reject(tx.error || Error('Offline storage unavailable'));
     });
 }
-const entries = (method,...args) => dbOp('entries',method,...args);
-let configPromise;
+// One bounded metadata index per active worker. IndexedDB is authoritative
+// across restarts. Publish changes here only after the transaction commits.
+// No Response, stream or decoded body is kept in this map.
+function indexRows(rows) {
+    return new Map(rows.map(row=>[row.url,row]));
+}
+function entryIndex() {
+    return indexPromise ||= dbOp('entries','getAll').then(indexRows).catch(error=>{
+        indexPromise=null;
+        throw error;
+    });
+}
+async function putEntry(row) {
+    const index=await entryIndex();
+    await dbOp('entries','put',row);
+    index.set(row.url,row);
+}
 function configuration() {
-    if (!configPromise) configPromise = dbOp('settings','get','policy').catch(() => null);
+    if (!configPromise) configPromise = dbOp('settings','get','policy').catch(() => { configPromise=null; return null; });
     return configPromise;
 }
 let writes = Promise.resolve();
@@ -235,28 +252,39 @@ function notify(type, detail) {
 async function remove(url) {
     const store = await caches.open(slotFor(await configuration()));
     await store.delete(url,{ignoreVary:true});
-    await entries('delete',url);
+    const index=await entryIndex();
+    await dbOp('entries','delete',url);
+    index.delete(url);
 }
 async function wipe() {
     await caches.delete(slotFor(await configuration()));
-    await entries('clear');
+    await dbOp('entries','clear');
+    indexPromise=Promise.resolve(new Map());
 }
 async function prune(cfg) {
-    const all = await entries('getAll');
-    all.sort((a,b) => Number(!!b.core)-Number(!!a.core) || b.time-a.time);
-    let bytes = 0, count = 0;
-    for (const row of all) {
-        if (row.until < Date.now() || count >= cfg.maxEntries || bytes + row.bytes > cfg.maxBytes)
-            await remove(row.url);
-        else { count++; bytes += row.bytes; }
+    const index=await entryIndex(), now=Date.now();
+    let bytes=0;
+    for (const row of index.values()) {
+        if (row.until<now) await remove(row.url);
+        else bytes+=row.bytes;
     }
+    if (index.size<=cfg.maxEntries && bytes<=cfg.maxBytes) return index;
+    // Only sort when a limit is exceeded. Keep the launch set first.
+    const all=[...index.values()].sort((a,b)=>Number(!!b.core)-Number(!!a.core) || b.time-a.time);
+    bytes=0;
+    let count=0;
+    for (const row of all) {
+        if (count>=cfg.maxEntries || bytes+row.bytes>cfg.maxBytes) await remove(row.url);
+        else { count++; bytes+=row.bytes; }
+    }
+    return index;
 }
 async function read(url, rule) {
-    const meta = await entries('get',url);
+    const meta = (await entryIndex()).get(url);
     if (!meta || meta.kind !== rule.kind) return;
     if (meta.until < Date.now()) {
         await serialize(async () => {
-            if ((await entries('get',url))?.until < Date.now()) await remove(url);
+            if ((await entryIndex()).get(url)?.until < Date.now()) await remove(url);
         });
         return;
     }
@@ -265,20 +293,24 @@ async function read(url, rule) {
 }
 
 // A bounded stream check also handles missing/incorrect Content-Length and compressed bodies.
-async function measure(response, limit, json) {
-    if (!response.body || Number(response.headers.get('Content-Length')) > limit) return 0;
-    const reader = response.body.getReader();
+async function measure(response, limit, kind) {
+    if (!response.body || Number(response.headers.get('Content-Length')) > limit) return {};
+    const reader = response.clone().body.getReader();
+    const header = kind==='page' && response.headers.get('X-Plugin-PWA-Version');
     let bytes=0, content='';
-    const decoder = json && new TextDecoder();
+    const decoder = (kind==='json' || (kind==='page' && !header)) && new TextDecoder();
     for (;;) {
         const part = await reader.read();
         if (part.done) break;
         bytes += part.value.byteLength;
-        if (bytes > limit) { reader.cancel().catch(()=>{}); return 0; }
-        if (json) content += decoder.decode(part.value,{stream:true});
+        if (bytes > limit) { reader.cancel().catch(()=>{}); return {}; }
+        if (decoder) content += decoder.decode(part.value,{stream:true});
     }
-    if (json) JSON.parse(content + decoder.decode());
-    return bytes;
+    if (decoder) content+=decoder.decode();
+    if (kind==='json') JSON.parse(content);
+    // Check the release during the bounded read, without cloning HTML twice.
+    const version = kind!=='page' ? '' : header || /<script\b[^>]*?\sdata-cache-version\s*=\s*(["'])([^"']+)\1/i.exec(content)?.[2] || '';
+    return {bytes,version};
 }
 function freshnessWindow(response,rule) {
     const limit=/(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(response.headers.get('Cache-Control')||'');
@@ -297,62 +329,51 @@ function annotatedJSON(response,source,meta) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 async function metadata(url,response,cfg,rule) {
-    const bytes = await measure(response.clone(),Math.min(cfg.maxBytes,5*MiB),rule.kind === 'json');
-    if (!bytes) return null;
     const path = new URL(url).pathname;
     const type = response.headers.get('Content-Type') || '';
     if (rule.kind==='asset' && (
         (/\.m?js$/i.test(path) && !/javascript/i.test(type)) ||
         (/\.css$/i.test(path) && !/text\/css/i.test(type)) ||
         (imageFile.test(path) && !/^image\//i.test(type)) ||
-        (fontFile.test(path) && !/font/i.test(type)))) return null;
+        (fontFile.test(path) && !/font/i.test(type)))) return {};
+    const {bytes,version}=await measure(response,Math.min(cfg.maxBytes,5*MiB),rule.kind);
+    if (!bytes) return {};
     const {time,freshUntil}=freshnessWindow(response,rule);
     const core = !!(cfg.precache.includes(url) || cfg.critical?.includes(url) ||
         url===base || url===cfg.loader);
-    return {url,slot:slotFor(cfg),kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale,core};
+    const row={url,slot:slotFor(cfg),kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale,core};
+    return {row,version};
 }
 let generation = 0;
 const pending = new Map();
-// Do not overwrite the last bootable HTML with a release that has not yet
-// configured and validated its own dependencies. Read only bounded bodies.
-async function declaredVersion(response,rule) {
-    if (rule.kind!=='page') return '';
-    const header = response.headers.get('X-Plugin-PWA-Version');
-    if (header) return header;
-    const html = await response.clone().text();
-    return /<script\b[^>]*?\sdata-cache-version\s*=\s*(["'])([^"']+)\1/i.exec(html)?.[2] || '';
-}
-async function write(url, response, cfg, rule, epoch) {
+async function write(url, response, cfg, rule, epoch, openStore) {
     if (!eligibility(response,rule)) {
         if (response.status < 500 && ![408,429].includes(response.status))
             await serialize(() => epoch === generation && remove(url));
         return false;
     }
-    const row = await metadata(url,response,cfg,rule);
+    const {row,version} = await metadata(url,response,cfg,rule);
     if (!row) return false;
-    const version = await declaredVersion(response,rule);
     if (version && version!==cfg.version) {
         await serialize(async()=>{
             if (epoch!==generation || cfg!==await configuration()) return;
-            const old=await entries('get',url);
-            if (old && !old.checkVersion) await entries('put',{...old,checkVersion:true});
+            const old=(await entryIndex()).get(url);
+            if (old && !old.checkVersion) await putEntry({...old,checkVersion:true});
         });
         await notify('update:available',{version});
         return false;
     }
     const stored = await serialize(async () => {
         if (generation !== epoch || cfg !== await configuration()) return false;
-        const store = await caches.open(slotFor(cfg));
+        const store = await (openStore ? openStore() : caches.open(slotFor(cfg)));
         await store.put(url,response);
         try {
-            await entries('put',row);
+            await putEntry(row);
         } catch (error) {
             await store.delete(url,{ignoreVary:true});
             throw error;
         }
-        await prune(cfg);
-        // A full cache may have rejected this optional file to preserve the launch files.
-        return !!(await entries('get',url));
+        return (await prune(cfg)).has(url);
     });
     if (stored) await notify('cache:update',{url,kind:rule.kind,time:row.time});
     return stored;
@@ -363,28 +384,52 @@ function anonymousGET(url,signal=AbortSignal.timeout(12000)) {
     return fetch(url,{credentials:'omit',mode:'cors',cache:'no-store',redirect:'manual',
         referrerPolicy:'no-referrer',signal});
 }
-function refill(url, cfg, rule) {
+function refill(url, cfg, rule, openStore, retryAt = 0) {
     if (pending.has(url)) return pending.get(url);
     const epoch = generation;
     const job = (async () => {
-        const response = await anonymousGET(url);
-        return write(url,response,cfg,rule,epoch);
+        let response;
+        try { response = await anonymousGET(url); }
+        catch (error) {
+            // The online event can precede the worker's network connection.
+            // Retry only early transport failures, never an HTTP response.
+            const wait = retryAt - Date.now();
+            if (error.name!=='TypeError' || wait<=0) return false;
+            await new Promise(resolve=>setTimeout(resolve,wait));
+            if (epoch!==generation || !navigator.onLine) return false;
+            response = await anonymousGET(url);
+        }
+        return write(url,response,cfg,rule,epoch,openStore);
     })().catch(()=>false).finally(()=>{ if (pending.get(url)===job) pending.delete(url); });
     pending.set(url,job);
     return job;
 }
-async function warm(cfg, urls, force = false) {
-    const queue = [...new Set(urls)].slice(0,cfg.maxEntries);
+async function warm(cfg, urls, force = false, reconnect = false) {
+    const retryAt = reconnect ? Date.now()+1000 : 0;
+    const queue = [], seen = new Set(), epoch = generation;
+    // Share the handle within this batch only. A clear invalidates the epoch.
+    let store;
+    const openStore = () => store ||= caches.open(slotFor(cfg));
     const result = {saved:[], skipped:[]};
+    // Count canonical destinations, so aliases and bad inputs cannot consume
+    // the budget ahead of a required file.
+    for (const path of urls) {
+        try {
+            const url = new URL(shellKey(cfg.shell,new URL(path,base).href));
+            if (seen.has(url.href)) continue;
+            seen.add(url.href);
+            const rule = route(cfg,url);
+            if (!rule || queue.length>=cfg.maxEntries) result.skipped.push(path);
+            else queue.push({url:url.href,rule,path});
+        } catch { result.skipped.push(path); }
+    }
     async function next() {
         while (queue.length) {
-            const path = queue.shift();
+            const {url,rule,path} = queue.shift();
             try {
-                const url = new URL(shellKey(cfg.shell,new URL(path,base).href));
-                const rule = route(cfg,url);
-                if (!rule) { result.skipped.push(path); continue; }
-                const old = !force && await read(url.href,rule);
-                const ok = (old && old.meta.freshUntil > Date.now()) || await refill(url.href,cfg,rule);
+                if (epoch!==generation || cfg!==await configuration()) { result.skipped.push(path); continue; }
+                const old = !force && await read(url,rule);
+                const ok = epoch===generation && ((old && old.meta.freshUntil > Date.now()) || await refill(url,cfg,rule,openStore,retryAt));
                 result[ok?'saved':'skipped'].push(path);
             } catch { result.skipped.push(path); }
         }
@@ -572,7 +617,7 @@ function requiredURLs(data,cfg,prior) {
         if (!path) continue;
         const url=new URL(shellKey(cfg.shell,new URL(path,base).href));
         const rule=route(cfg,url);
-        if (rule?.kind==='page' && (rule.approved || prior.some(e=>e.url===url.href && e.kind==='page')))
+        if (rule?.kind==='page' && (rule.approved || prior.get(url.href)?.kind==='page'))
             required.add(url.href);
     }
     return [...required];
@@ -596,10 +641,9 @@ async function prepare(cfg,paths) {
                         /\b(private|no-store)\b/i.test(response.headers.get('Cache-Control')||'')) revoked.push(url);
                     throw Error('Required resource not cacheable');
                 }
-                const row=await metadata(url,response,cfg,rule);
+                const {row,version}=await metadata(url,response,cfg,rule);
                 if (!row || (size+=row.bytes)>cfg.maxBytes) throw Error('Budget exceeded');
-                const declared=await declaredVersion(response,rule);
-                if (declared && declared!==cfg.version) throw Error('Release mismatch');
+                if (version && version!==cfg.version) throw Error('Release mismatch');
                 row.core=true;
                 await store.put(url,response);
                 const saved=await store.match(url,{ignoreVary:true});
@@ -628,8 +672,8 @@ async function configure(data) {
     cfg.slot=namespace+'#'+crypto.randomUUID();
     let committed=false;
     try {
-        const prior=await entries('getAll');
-        const required=cfg.enabled && prev?.enabled && prior.length ? requiredURLs(data,cfg,prior) : [];
+        const prior=cfg.enabled && prev?.enabled ? await entryIndex() : null;
+        const required=prior?.size ? requiredURLs(data,cfg,prior) : [];
         const {failed,rows,revoked}=await prepare(cfg,required);
         if (failed.length) {
             await serialize(async()=>{
@@ -641,6 +685,7 @@ async function configure(data) {
         await serialize(async()=>{
             if (epoch!==generation) throw Error('Update superseded by a cache reset.');
             await publish(cfg,rows);
+            indexPromise=Promise.resolve(indexRows(rows));
             generation++;
             pending.clear();
             configPromise=Promise.resolve(cfg);
@@ -661,8 +706,8 @@ async function inspect(cfg,data) {
     const start=shellKey(cfg.shell,new URL(data.start || base,base).href);
     const required=new Set([start,...cfg.precache,...(data.critical || [])]);
     if (cfg.loader) required.add(cfg.loader);
-    const entriesByURL=new Map((await entries('getAll')).filter(row=>row.until>=Date.now())
-        .map(row=>[row.url,row]));
+    const now=Date.now();
+    const entriesByURL=indexRows([...(await entryIndex()).values()].filter(row=>row.until>=now));
     const missing=[];
     for (const url of required) {
         const row=entriesByURL.get(url);
@@ -694,8 +739,7 @@ async function command(data,background) {
         return true;
     });
     if (data.action === 'info') {
-        await serialize(() => prune(cfg));
-        const rows = await entries('getAll');
+        const rows = await serialize(async()=>[...(await prune(cfg)).values()]);
         return {enabled:cfg.enabled,version:cfg.version,count:rows.length,bytes:rows.reduce((n,e)=>n+e.bytes,0),
             entries:rows.map(({slot,...fields})=>fields)};
     }
@@ -710,7 +754,7 @@ async function command(data,background) {
         }
         if (!cfg.navigation) return null;
         const active=pending.get(url.href);
-        if (active && !(await entries("get",url.href))) await active;
+        if (active && !(await entryIndex()).has(url.href)) await active;
         const saved=await read(url.href,rule);
         const charset=/charset\s*=\s*["']?([^\s"';]+)/i.exec(saved?.response.headers.get('Content-Type')||'')?.[1];
         if (!saved || saved.meta.checkVersion || saved.meta.bytes>MiB ||
@@ -736,8 +780,8 @@ async function command(data,background) {
     }
     if (data.action === 'precache') return warm(cfg,paths);
     if (data.action === 'refresh') {
-        const urls = paths.length ? paths : (await entries('getAll')).filter(e=>e.kind!=='asset').map(e=>e.url);
-        return warm(cfg,urls,true);
+        const urls = paths.length ? paths : [...(await entryIndex()).values()].filter(e=>e.kind!=='asset').map(e=>e.url);
+        return warm(cfg,urls,true,data.reconnect===true);
     }
     throw Error('Unknown cache operation.');
 }

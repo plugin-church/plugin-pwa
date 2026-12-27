@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.6.2 · classic browser script */
+/* Plugin PWA · 0.6.3 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -16,7 +16,7 @@
         splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
         ...script.dataset
     };
-    const release = '0.6.2';
+    const release = '0.6.3';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -54,6 +54,11 @@
     }
     if (mode !== 'off') window.addEventListener('beforeinstallprompt', rememberEarlyPrompt);
 
+    function releasePrompt() {
+        window.removeEventListener('beforeinstallprompt',rememberEarlyPrompt);
+        earlyEvent = null;
+    }
+
     function identify() {
         name = cfg.name?.trim() || meta('meta[name="application-name"]') ||
             meta('meta[property="og:site_name"]') || location.hostname;
@@ -65,14 +70,21 @@
 
     function pageColor() {
         if (hashColor(cfg.theme)) return cfg.theme;
-        // Resolve CSS variables and composite translucent layers over the page canvas.
+        const body = getComputedStyle(document.body).backgroundColor;
+        const root = getComputedStyle(document.documentElement).backgroundColor;
+        // The common opaque case needs neither a canvas nor a pixel readback.
+        const surface = body==='rgba(0, 0, 0, 0)' ? root : body;
+        const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(surface);
+        if (rgb) return '#' + rgb.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join('');
+        if (surface==='rgba(0, 0, 0, 0)') return '#ffffff';
+        // Composite translucent layers and convert other CSS color spaces to sRGB.
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
         const ctx = canvas.getContext('2d', {alpha:false});
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0,0,1,1);
-        for (const el of [document.documentElement,document.body]) {
-            ctx.fillStyle = getComputedStyle(el).backgroundColor;
+        for (const layer of [root,body]) {
+            ctx.fillStyle = layer;
             ctx.fillRect(0,0,1,1);
         }
         return '#' + Array.from(ctx.getImageData(0,0,1,1).data.slice(0,3),
@@ -106,10 +118,8 @@
         const img = new Image();
         img.referrerPolicy = 'no-referrer';
         img.src = src;
-        try {
-            await Promise.race([img.decode(), new Promise(resolve => setTimeout(resolve, 2000))]);
-            if (img.naturalWidth > 0 && img.naturalHeight > 0) return img;
-        } catch {}
+        await boundedCheck(()=>img.decode(),2000);
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) return img;
     }
 
     function drawInitial(ctx,size,color,x,y) {
@@ -241,6 +251,7 @@
     function onInstalled() {
         if (confirmed) return;
         confirmed = true;
+        releasePrompt();
         guide?.reset();
         element?.hideDialog?.();
         updateControls();
@@ -265,7 +276,7 @@
         if (!autoReady || mode !== 'auto' || !mobile || offered || !reminders ||
             document.hidden || !manifestURL || installed() || document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])') ||
             document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) return;
-        present();
+        show();
     }
 
     async function detectRelated() {
@@ -278,9 +289,8 @@
     }
 
     function mountInstaller() {
-        if (document.querySelector('pwa-install')) {
-            element = document.querySelector('pwa-install');
-        } else {
+        element = document.querySelector('pwa-install');
+        if (!element) {
             loadComponent();
             element = document.createElement('pwa-install');
             element.setAttribute('manifest-url', manifestURL);
@@ -309,6 +319,7 @@
             if (!guide.isOpen) guide.show();
         });
         if (earlyEvent) element.externalPromptEvent = earlyEvent;
+        releasePrompt();
     }
 
     async function init() {
@@ -327,14 +338,16 @@
                 manifestURL = linkedManifest().href;
             }
             if (mode !== 'off' && !installed()) {
-                await Promise.race([detectRelated(), new Promise(r => setTimeout(r,1200))]);
-                if (!installed()) mountInstaller();
+                if (navigator.getInstalledRelatedApps) await boundedCheck(detectRelated,1200);
+                // Prepare automatic offers and Apple's delayed platform detection.
+                // Other visits need no component or platform polling until a tap.
+                const prepare = isApple || (mobile && mode==='auto' && reminders && !offered);
+                if (!installed() && (prepare || document.querySelector('pwa-install'))) mountInstaller();
             }
         } catch (err) {
             warning(err);
         } finally {
-            window.removeEventListener('beforeinstallprompt',rememberEarlyPrompt);
-            earlyEvent = null;
+            if (!manifestURL || installed()) releasePrompt();
         }
         updateControls();
         if (mode === 'auto' && mobile && manifestURL && !installed()) {
@@ -360,8 +373,20 @@
         show(btn);
     });
     const ready = init();
+    let preparing;
     async function show(trigger) {
         await ready;
+        if (installed() || mode==='off' || preparing) return false;
+        if (!element && manifestURL) {
+            try {
+                mountInstaller();
+                // Let the component consume a captured native prompt before
+                // deciding whether the instructional fallback is needed.
+                preparing = boundedCheck(()=>element.updateComplete,120);
+                await preparing;
+            } catch (error) { releasePrompt(); warning(error); }
+            finally { preparing=null; }
+        }
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({

@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             snapshot(name)
         page.evaluate("document.addEventListener('plugin-pwa:prompt',e=>window.offer=e.detail.type)")
+        assert not page.locator('pwa-install').count()
         page.locator('header [data-pwa-install]').click()
         page.wait_for_function('!!window.offer')
         if page.evaluate('window.offer')=='guide':

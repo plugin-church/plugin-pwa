@@ -1,0 +1,10 @@
+{
+  "name": "plugin-pwa-build",
+  "private": true,
+  "scripts": {
+    "build": "python3 build.py --minify && python3 integrations/wordpress/package.py && python3 examples/pages.py"
+  },
+  "devDependencies": {
+    "terser": "5.51.4"
+  }
+}

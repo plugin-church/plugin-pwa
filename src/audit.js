@@ -12,7 +12,7 @@ async function snapshot(start) {
     const controlled=navigator.serviceWorker?.controller?.scriptURL===workerURL;
     const [cache,db,estimate]=await Promise.all([
         connected && controlled ? boundedCheck(()=>askWorker('inspect',
-            {critical:initialResources().critical,start},2500)) : null,
+            {critical:initialResources(true).critical,start},2500)) : null,
         boundedCheck(async()=>{await dataOperation('probe'); return true;}),
         boundedCheck(()=>navigator.storage?.estimate?.())
     ]);
