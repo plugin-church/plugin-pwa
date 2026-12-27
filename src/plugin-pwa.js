@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.7.1 · classic browser script */
+/* Plugin PWA · 0.7.2 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -12,11 +12,12 @@
         description:options.description, theme:options.theme, background:options.background,
         icon:options.icon, revision:options.revision, accent:install.color,
         prompt:options.install===false ? 'off' : install.prompt, delay:install.delay,
+        iphoneGuide:install.iphoneGuide,
         installDescription:install.description, splash:options.splash===false ? 'off' : undefined,
         splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
         ...script.dataset
     };
-    const release = '0.7.1';
+    const release = '0.7.2';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -32,6 +33,9 @@
     const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const mobile = isApple || /Android/.test(navigator.userAgent);
+    const safariVersion = Number(navigator.userAgent.match(/Version\/(\d+).*Safari\//)?.[1]);
+    const iphoneGuide = [true,'','true'].includes(cfg.iphoneGuide) && safariVersion > 0 &&
+        /iPhone/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
     const display = matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)');
     const installed = () => confirmed || navigator.standalone === true || display.matches;
     const meta = query => document.querySelector(query)?.content.trim();
@@ -258,12 +262,22 @@
         updateControls();
         emit('installed');
     }
-    function present(trigger) {
+    let startedSteps = false;
+    function iphoneSteps(trigger) {
+        startedSteps = true;
+        element?.hideDialog?.();
+        guide ||= createGuide();
+        guide.showIPhone(trigger);
+        emit('prompt', {type:'iphone'});
+    }
+    function present(trigger, automatic) {
         if (installed() || mode === 'off' || guide?.isOpen) return false;
         if (element?.isInstallAvailable && element.isDialogHidden === false) return false;
         offered = true;
         try { sessionStorage.setItem(storageKey + ':offered','yes'); } catch {}
-        if (element?.isInstallAvailable && element.showDialog) {
+        if (iphoneGuide && !element?.isInAppBrowser && (!automatic || startedSteps)) {
+            iphoneSteps(trigger);
+        } else if (element?.isInstallAvailable && element.showDialog) {
             element.showDialog();
             emit('prompt', {type:'component'});
         } else {
@@ -277,7 +291,7 @@
         if (!autoReady || mode !== 'auto' || !mobile || offered || !reminders ||
             document.hidden || !manifestURL || installed() || document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])') ||
             document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) return;
-        show();
+        show(undefined, true);
     }
 
     async function detectRelated() {
@@ -305,9 +319,15 @@
             document.body.append(element);
         }
         element.addEventListener('pwa-install-success-event',onInstalled);
+        // Keep the package's invitation. Handle its public instruction event without
+        // inspecting the package's shadow tree or changing the bundled dependency.
+        if (iphoneGuide) element.addEventListener('pwa-install-how-to-event', () => {
+            if (!element.isInAppBrowser && !installed() && !element.isDialogHidden && !guide?.isOpen)
+                iphoneSteps(document.querySelector('[data-pwa-install]:not([hidden])'));
+        });
         element.addEventListener('pwa-install-available-event',() => setTimeout(() => {
             // Swap an open guide for the real install UI, never reopen a dismissed guide.
-            if (guide?.isOpen && !installed() && !document.hidden && element.isInstallAvailable && element.showDialog) {
+            if (!startedSteps && guide?.isOpen && !installed() && !document.hidden && element.isInstallAvailable && element.showDialog) {
                 guide.reset();
                 element.showDialog();
                 emit('prompt', {type:'component'});
@@ -375,7 +395,7 @@
     });
     const ready = init();
     let preparing;
-    async function show(trigger) {
+    async function show(trigger, automatic=false) {
         await ready;
         if (installed() || mode==='off' || preparing) return false;
         if (!element && manifestURL) {
@@ -388,7 +408,7 @@
             } catch (error) { releasePrompt(); warning(error); }
             finally { preparing=null; }
         }
-        return present(trigger);
+        return present(trigger, automatic);
     }
     window.PluginPWA = Object.freeze({
         ready, version:release, prefetch, transition, audit, diagnostics, freshness, storage:storageAPI,

@@ -23,6 +23,8 @@ src = src.replace('/*::storage::*/', read('src/storage.js'))
 src = src.replace('/*::audit::*/', read('src/audit.js'))
 src = src.replace('/*::installer::*/', vendor)
 src = src.replace('/*::guide::*/', read('src/guide.js'))
+src = src.replace('/*::iphone::*/', read('src/iphone.js'))
+src = src.replace('"" /*::iphone-css::*/', dumps(read('src/iphone.css')))
 src = src.replace('"" /*::css::*/', dumps(read('src/guide.css')))
 assert '/*::' not in src
 worker = read('src/plugin-pwa-sw.js')

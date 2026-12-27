@@ -1,0 +1,88 @@
+"""Check the iPhone instructions with the real bundled installer, without native UI."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+client = Path(__file__).resolve().parents[1]/'dist'/'plugin-pwa.js'
+ua = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 '
+      '(KHTML, like Gecko) Version/{}.0 Mobile/15E148 Safari/604.1')
+html = """<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest">
+<script>window.PluginPWAConfig = {name:'Field Notes',caching:false,splash:false,
+    install:{prompt:location.search==='?auto'?'auto':'manual',delay:900,iphoneGuide:true}}</script>
+<script defer src="/plugin-pwa.js"></script>
+<button data-pwa-install>Install</button>"""
+
+def serve(route):
+    path = route.request.url
+    if path.endswith('.js'):
+        return route.fulfill(path=client, content_type='text/javascript')
+    if path.endswith('/manifest'):
+        return route.fulfill(json={'name':'Field Notes', 'display':'standalone', 'start_url':'/'})
+    route.fulfill(content_type='text/html', body=html)
+
+with sync_playwright() as p:
+    for engine in os.environ.get('ENGINES','chromium').split(','):
+        browser = getattr(p,engine).launch(executable_path=os.environ.get(engine.upper()))
+        errors = []
+        for version, menu in [(26,'more'), (27,'page'), (18,'bar')]:
+            t = browser.new_page(viewport={'width':390,'height':650},has_touch=True,is_mobile=True,
+                                 user_agent=ua.format(version),reduced_motion='reduce')
+            t.add_init_script("Object.defineProperty(navigator,'maxTouchPoints',{configurable:true,value:5})")
+            t.set_default_timeout(6500)
+            t.on('pageerror',lambda err:errors.append(str(err)))
+            t.route('**/*',serve)
+            t.goto('http://localhost/' + ('?auto' if version == 26 else ''))
+            t.evaluate('PluginPWA.ready')
+            trigger = t.locator('[data-pwa-install]')
+            if version == 26:
+                t.locator('pwa-install button.install:visible').first.click()
+            else:
+                trigger.click()
+            sheet = t.locator('dialog.iphone[open]')
+            sheet.wait_for()
+            assert t.locator('pwa-install').evaluate('e=>e.isDialogHidden')
+            assert sheet.locator('li').count() == 3
+            assert sheet.locator('li button, li svg').count() == 0
+            assert 'Add to Home Screen' in sheet.locator('li').nth(1).inner_text()
+            arrow = sheet.locator('.cue svg')
+            def arrow_x():
+                box = arrow.bounding_box()
+                assert box['y']+box['height'] >= 630,box
+                return round(box['x']+box['width']/2)
+            assert abs(arrow_x()-195) < 2
+            assert arrow.evaluate('e=>!e.getAnimations().length')
+            sheet.locator('.missing').click()
+            assert sheet.locator('.phone').get_attribute('data-menu') == menu
+            assert abs(arrow_x()-{'page':84,'more':350,'bar':195}[menu])<2
+            sheet.locator('.pictures').click()
+            assert sheet.locator('.sample:visible').count() == 4
+            assert sheet.locator('.compact').is_visible() == (menu != 'bar')
+            assert arrow.is_hidden()
+            sheet.locator('.back').click()
+            sheet.locator('.missing').click()
+            assert abs(arrow_x()-195)<2
+            t.set_viewport_size({'width':320,'height':464})
+            t.wait_for_function('visualViewport.width===320')
+            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollWidth<=e.clientWidth')
+            assert sheet.locator('.phone-scroll').evaluate('e=>e.scrollHeight<=e.clientHeight')
+            assert sheet.locator('li').last.bounding_box()['y'] < 245
+            t.set_viewport_size({'width':650,'height':320})
+            sheet.locator('.rotate').wait_for()
+            assert arrow.is_hidden()
+            sheet.locator('#close-sheet').click()
+            sheet.wait_for(state='hidden')
+            assert trigger.evaluate('e=>document.activeElement===e')
+            trigger.click()
+            sheet.wait_for()
+            t.evaluate("document.querySelector('pwa-install').dispatchEvent(new Event('pwa-install-available-event'))")
+            t.wait_for_timeout(60)
+            assert sheet.is_visible() and t.locator('pwa-install').evaluate('e=>e.isDialogHidden')
+            t.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+            sheet.wait_for(state='hidden')
+            assert trigger.is_hidden()
+            t.close()
+            print('PASS',engine,version,menu)
+        browser.close()
+        assert not errors,errors

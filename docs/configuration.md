@@ -14,7 +14,7 @@ window.PluginPWAConfig = {
   icon: '/art/square.png',
   revision: '2',
   transition: 'slide',
-  install: { prompt: 'auto', delay: 1600, color: '#24695c' },
+  install: { prompt: 'auto', iphoneGuide: true, delay: 1600, color: '#24695c' },
   splash: { icon: '/art/logo.png', color: '#164c43', size: 144 },
   shell: { url: './', routes: ['home', 'trails', 'saved'] },
   caching: {
@@ -34,6 +34,8 @@ window.PluginPWAConfig = {
 ```
 
 Here `background` sets the launch screen color. Omit `theme` to match the CSS page background or specify it to override the browser bar color.
+
+Set `install.iphoneGuide` to `true` for the optional [English iPhone Safari guide](../README.md#iphone-safari-guide). This setting also works with manual installation. A script attribute of `data-iphone-guide="false"` restores the default instructions.
 
 The optional `transition` setting selects a [page transition](navigation.md#page-transitions). With your own tab router, call `PluginPWA.transition(view)` after replacing the content. The helper runs independently of the cache. With built-in instant view swaps it runs automatically when configured.
 

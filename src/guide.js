@@ -4,6 +4,7 @@ function createGuide() {
     const style = document.createElement('style');
     if (script.nonce) style.nonce = script.nonce;
     style.textContent = "" /*::css::*/;
+    if (iphoneGuide) style.textContent += "" /*::iphone-css::*/;
     const dialog = document.createElement('dialog');
     dialog.id = 'sheet';
     dialog.setAttribute('aria-labelledby', 'sheet-title');
@@ -153,12 +154,21 @@ function createGuide() {
         return {body, signal, close};
     }
 
+    /*::iphone::*/
+
     function show(trigger) {
         const contents = document.createDocumentFragment();
         const lead = document.createElement('p');
         lead.textContent = 'Open ' + name + ' directly from your home screen.';
         const instructions = document.createElement('p');
-        if (isApple) {
+        if (iphoneGuide && !element?.isInAppBrowser) {
+            // The manifest or the package may still be loading on a first visit.
+            const begin = document.createElement('button');
+            begin.type = 'button';
+            begin.textContent = 'Show me how';
+            begin.addEventListener('click', () => iphoneSteps(trigger));
+            instructions.append(begin);
+        } else if (isApple) {
             instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add.';
         } else if (/Android/.test(navigator.userAgent)) {
             instructions.textContent = 'Open your browser menu and tap Install app or Add to home screen.';
@@ -173,5 +183,5 @@ function createGuide() {
         contents.append(lead,instructions,later);
         open({title:mobile ? 'Add ' + name + ' to your home screen' : 'Install ' + name,content:contents,trigger});
     }
-    return {show, reset:() => current?.finish(), get isOpen(){return !!current;}};
+    return {show, showIPhone, reset:() => current?.finish(), get isOpen(){return !!current;}};
 }
