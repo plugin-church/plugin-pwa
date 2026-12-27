@@ -1,7 +1,7 @@
-/* Plugin PWA 0.4.0 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.5.0 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.4.0';
+const release = '0.5.0';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -534,7 +534,7 @@ async function prepare(cfg,paths) {
 let configurations = Promise.resolve();
 async function configure(data) {
     const prev=await configuration();
-    if (prev && data.protocol!==4) return {enabled:prev.enabled,changed:false};
+    if (prev && data.protocol!==5) return {enabled:prev.enabled,changed:false};
     const cfg=policy(data.config);
     if (data.loader && safeURL(new URL(data.loader))) cfg.loader=data.loader;
     const priorPolicy={...prev};
@@ -571,9 +571,30 @@ async function configure(data) {
     }
 }
 
+// Verify both the index and actual stored responses. Do not fetch, repair,
+// prune or publish anything during inspection.
+async function inspect(cfg,data) {
+    const start=new URL(data.start || base,base).href;
+    const required=new Set([start,...cfg.precache,...(data.critical || [])]);
+    if (cfg.loader) required.add(cfg.loader);
+    const entriesByURL=new Map((await entries('getAll')).filter(row=>row.until>=Date.now())
+        .map(row=>[row.url,row]));
+    const missing=[];
+    for (const url of required) {
+        const row=entriesByURL.get(url);
+        const response=row && await caches.match(url,{cacheName:row.slot || namespace,ignoreVary:true});
+        if (!response?.ok || (url===start && row.kind!=='page')) missing.push(url);
+    }
+    if (cfg!==await configuration()) throw Error('The release changed. Check again.');
+    return {release,version:cfg.version,enabled:cfg.enabled,count:entriesByURL.size,
+        bytes:[...entriesByURL.values()].reduce((size,row)=>size+row.bytes,0),
+        required:required.size,missing:missing.length,startSaved:!missing.includes(start),
+        missingPaths:missing.slice(0,10).map(url=>new URL(url,base).pathname),
+        fallback:cfg.offline?.page?'page':'built-in',instant:!!cfg.instant,navigation:!!cfg.navigation};
+}
 async function command(data,background) {
     // Keep old clients functional offline without allowing policy downgrades.
-    if (data.action === 'protocol') return data.protocol===4 ? 4 : 3;
+    if (data.action === 'protocol') return [4,5].includes(data.protocol) ? data.protocol : 3;
     if (data.action === 'configure') {
         const update = configurations.then(()=>configure(data));
         configurations=update.catch(()=>{});
@@ -581,6 +602,7 @@ async function command(data,background) {
     }
     const cfg = await configuration();
     if (!cfg) throw Error('Caching has not been configured.');
+    if (data.action==='inspect') return inspect(cfg,data);
     if (data.action === 'clear') return serialize(async () => {
         generation++;
         pending.clear();
@@ -606,7 +628,9 @@ async function command(data,background) {
         const active=pending.get(url.href);
         if (active && !(await entries("get",url.href))) await active;
         const saved=await read(url.href,rule);
+        const charset=/charset\s*=\s*["']?([^\s"';]+)/i.exec(saved?.response.headers.get('Content-Type')||'')?.[1];
         if (!saved || saved.meta.checkVersion || saved.meta.bytes>MiB ||
+            (charset && !/^utf-?8$/i.test(charset)) ||
             saved.response.headers.has('Content-Security-Policy') || saved.response.headers.has('Refresh')) return null;
         const html=await saved.response.text();
         if (await configuration()!==cfg) return null;

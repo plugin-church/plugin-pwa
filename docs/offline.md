@@ -33,7 +33,7 @@ The worker checks response status, type, size, cache permissions, declared HTML 
 
 Put `data-cache-version="2"` on the actual script tag on **every** page of release 2, or return `X-Plugin-PWA-Version: 2` on the HTML and set `caching.version` to the same value. This lets the worker detect new HTML during background refresh and avoid replacing the old start page early. A version set only inside JavaScript cannot identify an incoming HTML response before it runs. A first installation has no previous copy to protect and warms eligible resources individually.
 
-The client retries deferred downloads on reconnect, foreground refresh or a fresh visit using the new configuration. It never forces an open window to reload. Updated service workers wait for existing controlled windows to close, then activate. For migration from 0.2.0, deploy both scripts first with the existing settings. Let the new worker activate before changing old cache settings. The previous worker applies changes immediately.
+The client retries deferred downloads on reconnect, foreground refresh or a fresh visit using the new configuration. If the server is still unavailable on reconnect, the client tries once more after 1.2 seconds. It never forces an open window to reload. Updated service workers wait for existing controlled windows to close, then activate. For migration from 0.2.0, deploy both scripts first with the existing settings. Let the new worker activate before changing old cache settings. The previous worker applies changes immediately.
 
 ```js
 await PluginPWA.cache.ready;

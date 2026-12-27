@@ -66,10 +66,12 @@ with preview() as (server,folder),sync_playwright() as pw:
             print('PASS',engine,'cache reuse, revision change, opt-out and existing links')
             t=page()
             assert check(t,'auto.html')
+            t.evaluate('PluginPWA.cache.ready')
             result=t.locator(selector).evaluate_all(pixels)
             assert len(result)==2 and all(row[3:5]==[[22,76,67],[243,76,18]] for row in result)
             t.route('**/mark.svg',lambda route:route.abort())
             assert check(t,'auto.html') and t.locator(selector).evaluate_all(pixels)==result
+            t.evaluate('PluginPWA.cache.ready')
             t.close()
             print('PASS',engine,'automatic launch artwork from the site icon and theme with no splash settings')
             t=page(ipad,1024,768,2,"Storage.prototype.setItem=()=>{throw Error('denied')}")

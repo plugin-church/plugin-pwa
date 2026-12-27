@@ -26,7 +26,10 @@ function askWorker(action, options = {}, timeout = 60000) {
         worker.postMessage({pluginPWA:1,action,...options},[port2]);
     });
 }
+const recentWarnings=[];
 function warning(error) {
+    recentWarnings.push(String(error.message || error).slice(0,240));
+    if (recentWarnings.length>5) recentWarnings.shift();
     console.warn('[Plugin PWA]',error.message);
     emit('warning',{message:error.message});
 }
@@ -75,8 +78,8 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol',{protocol:4})!==4) throw Error('Waiting for the new worker.');
-    const policy = {config,...resources,protocol:4,loader:script.src};
+    if (controlledAtLoad && await askWorker('protocol',{protocol:5})!==5) throw Error('Waiting for the new worker.');
+    const policy = {config,...resources,protocol:5,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;
@@ -125,25 +128,48 @@ const updateAPI = Object.freeze({
     }
 });
 async function retryStage() {
-    const result = await askWorker('configure',staging);
-    if (!result.deferred) {
+    const pending=staging;
+    if (!pending) return true;
+    const result = await askWorker('configure',pending);
+    if (staging!==pending) return !staging;
+    if (result.deferred) {
+        emit('update:deferred',{version:pending.config.version,failed:result.failed});
+    } else {
         staging = null;
         enableLinks();
     }
     return !result.deferred;
 }
-let lastRefresh = 0, hidden = document.hidden;
+let lastRefresh = 0, hidden = document.hidden, reconnectPending=false;
 const cooldown = Number.isFinite(settings.foregroundInterval) ? Math.max(0,settings.foregroundInterval) : 30000;
 function synchronize(reason) {
-    if (!navigator.onLine || refreshing || !enabled) return;
+    if (!navigator.onLine || !enabled) return;
+    if (refreshing) {
+        if (reason==='online') reconnectPending=true;
+        return;
+    }
     if (reason === 'foreground' && (settings.foreground === false || Date.now()-lastRefresh < cooldown)) return;
     lastRefresh = Date.now();
     refreshing = (async () => {
         await warming;
-        if (staging) { await retryStage(); return; }
+        if (staging) {
+            // A browser can report online before the server can respond.
+            // Retry once after connectivity settles, without starting a poll.
+            if (!await retryStage() && reason==='online') {
+                await new Promise(resolve=>setTimeout(resolve,1200));
+                if (navigator.onLine && staging) await retryStage();
+            }
+            return;
+        }
         const result = await requestCache('refresh');
         emit('cache:refresh',{reason,...result});
-    })().catch(warning).finally(()=>{refreshing=null;});
+    })().catch(warning).finally(()=>{
+        refreshing=null;
+        if (reconnectPending) {
+            reconnectPending=false;
+            synchronize('online');
+        }
+    });
 }
 function connectionChanged(event) {
     const online = navigator.onLine;

@@ -1,9 +1,11 @@
-/* Plugin PWA · 0.4.0 · classic browser script */
+/* Plugin PWA · 0.5.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
     if (!script?.src || window.PluginPWA || window.top !== window) return;
     const cfg = script.dataset;
+    const release = '0.5.0';
+    let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
     if (base.origin !== location.origin || base.search || base.hash ||
@@ -233,7 +235,10 @@ function askWorker(action, options = {}, timeout = 60000) {
         worker.postMessage({pluginPWA:1,action,...options},[port2]);
     });
 }
+const recentWarnings=[];
 function warning(error) {
+    recentWarnings.push(String(error.message || error).slice(0,240));
+    if (recentWarnings.length>5) recentWarnings.shift();
     console.warn('[Plugin PWA]',error.message);
     emit('warning',{message:error.message});
 }
@@ -282,8 +287,8 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol',{protocol:4})!==4) throw Error('Waiting for the new worker.');
-    const policy = {config,...resources,protocol:4,loader:script.src};
+    if (controlledAtLoad && await askWorker('protocol',{protocol:5})!==5) throw Error('Waiting for the new worker.');
+    const policy = {config,...resources,protocol:5,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;
@@ -332,25 +337,48 @@ const updateAPI = Object.freeze({
     }
 });
 async function retryStage() {
-    const result = await askWorker('configure',staging);
-    if (!result.deferred) {
+    const pending=staging;
+    if (!pending) return true;
+    const result = await askWorker('configure',pending);
+    if (staging!==pending) return !staging;
+    if (result.deferred) {
+        emit('update:deferred',{version:pending.config.version,failed:result.failed});
+    } else {
         staging = null;
         enableLinks();
     }
     return !result.deferred;
 }
-let lastRefresh = 0, hidden = document.hidden;
+let lastRefresh = 0, hidden = document.hidden, reconnectPending=false;
 const cooldown = Number.isFinite(settings.foregroundInterval) ? Math.max(0,settings.foregroundInterval) : 30000;
 function synchronize(reason) {
-    if (!navigator.onLine || refreshing || !enabled) return;
+    if (!navigator.onLine || !enabled) return;
+    if (refreshing) {
+        if (reason==='online') reconnectPending=true;
+        return;
+    }
     if (reason === 'foreground' && (settings.foreground === false || Date.now()-lastRefresh < cooldown)) return;
     lastRefresh = Date.now();
     refreshing = (async () => {
         await warming;
-        if (staging) { await retryStage(); return; }
+        if (staging) {
+            // A browser can report online before the server can respond.
+            // Retry once after connectivity settles, without starting a poll.
+            if (!await retryStage() && reason==='online') {
+                await new Promise(resolve=>setTimeout(resolve,1200));
+                if (navigator.onLine && staging) await retryStage();
+            }
+            return;
+        }
         const result = await requestCache('refresh');
         emit('cache:refresh',{reason,...result});
-    })().catch(warning).finally(()=>{refreshing=null;});
+    })().catch(warning).finally(()=>{
+        refreshing=null;
+        if (reconnectPending) {
+            reconnectPending=false;
+            synchronize('online');
+        }
+    });
 }
 function connectionChanged(event) {
     const online = navigator.onLine;
@@ -551,6 +579,193 @@ async function changeView(url,back) {
         else if (location.href===start) location.assign(url);
     }
 }
+    // App-owned values live in a separate database from disposable HTTP responses.
+let openingStorage;
+function storageDatabase() {
+    if (openingStorage) return openingStorage;
+    openingStorage = new Promise((resolve,reject)=>{
+        const request=indexedDB.open('plugin-pwa:data:v1:'+base.href,1);
+        let abandoned=false;
+        request.onupgradeneeded=()=>request.result.createObjectStore('values');
+        request.onblocked=()=>{
+            abandoned=true;
+            reject(Error('Another window is blocking local data access.'));
+        };
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+            const db=request.result;
+            if (abandoned) { db.close(); return; }
+            db.onversionchange=()=>{ db.close(); openingStorage=null; };
+            db.onclose=()=>{ openingStorage=null; };
+            resolve(db);
+        };
+    }).catch(error=>{openingStorage=null; throw error;});
+    return openingStorage;
+}
+async function dataOperation(action,key,value,options={}) {
+    if (!['keys','clear','probe'].includes(action) &&
+        (typeof key!=='string' || !key.length || key.length>512)) throw TypeError('Expected a key of 1 to 512 characters.');
+    const ttl=options.ttl;
+    if (ttl!==undefined && (!Number.isSafeInteger(ttl) || ttl<=0 || ttl>Number.MAX_SAFE_INTEGER-Date.now()))
+        throw RangeError('Use a positive TTL in milliseconds.');
+    // Snapshot on invocation, even if the database still needs to open.
+    if (action==='set' && typeof structuredClone==='function') value=structuredClone(value);
+    const db=await storageDatabase();
+    return new Promise((resolve,reject)=>{
+        const tx=db.transaction('values',action==='probe'?'readonly':'readwrite');
+        const table=tx.objectStore('values');
+        let result;
+        tx.oncomplete=()=>resolve(result);
+        tx.onabort=()=>reject(tx.error || Error('Local data transaction aborted.'));
+        const now=Date.now();
+        if (action==='probe') { table.count(); return; }
+        if (action==='clear') { table.clear(); return; }
+        if (action==='delete') { table.delete(key); return; }
+        if (action==='set') {
+            table.put({value,expires:ttl ? now+ttl : 0},key);
+            return;
+        }
+        const live=row=>row && (!row.expires || row.expires>now);
+        if (action==='keys') {
+            result=[];
+            const cursor=table.openCursor();
+            cursor.onsuccess=()=>{
+                const item=cursor.result;
+                if (!item) return;
+                if (live(item.value)) result.push(item.key);
+                else item.delete();
+                item.continue();
+            };
+            return;
+        }
+        // Check expiry and delete in the same transaction to protect concurrent writes.
+        const read=table.get(key);
+        read.onsuccess=()=>{
+            const row=read.result;
+            const found=!!live(row);
+            if (row && !found) table.delete(key);
+            result=action==='has' ? found : (found ? row.value : value);
+        };
+    });
+}
+const storageAPI=Object.freeze({
+    get:(key,fallback)=>dataOperation('get',key,fallback),
+    has:key=>dataOperation('has',key),
+    set:(key,value,options)=>dataOperation('set',key,value,options),
+    delete:key=>dataOperation('delete',key),
+    keys:()=>dataOperation('keys'),
+    clear:()=>dataOperation('clear')
+});
+    // Explicit, local checks only. No analytics, permission prompts or background polling.
+async function boundedCheck(task,ms=3000) {
+    let timer;
+    try {
+        return await Promise.race([task(),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),ms);})]);
+    } catch { return null; }
+    finally { clearTimeout(timer); }
+}
+
+async function snapshot(start) {
+    const warmed=await boundedCheck(async()=>{await cacheAPI.ready; return true;});
+    const controlled=navigator.serviceWorker?.controller?.scriptURL===workerURL;
+    const [cache,db,estimate]=await Promise.all([
+        connected && controlled ? boundedCheck(()=>askWorker('inspect',
+            {critical:initialResources().critical,start},2500)) : null,
+        boundedCheck(async()=>{await dataOperation('probe'); return true;}),
+        boundedCheck(()=>navigator.storage?.estimate?.())
+    ]);
+    return {
+        version:release,scope:base.href,secure:window.isSecureContext,online:navigator.onLine,
+        installed:installed(),manifest:generatedManifest?'generated':linkedManifest()?'linked':'missing',
+        worker:{supported:!!navigator.serviceWorker,controlled,waiting:updateAPI.waiting,deferred:updateAPI.deferred},
+        cache,warmed:!!warmed,storage:{indexedDB:!!db,usage:estimate?.usage ?? null,quota:estimate?.quota ?? null},
+        features:{prefetch:prefetchMode || (prefetchMode===''?'intent':'off'),navigation:!!(linksEnabled && shell),
+            splash:!!document.querySelector('link[rel~="apple-touch-startup-image"]')},
+        warnings:recentWarnings.slice()
+    };
+}
+async function diagnostics() {
+    return snapshot(base.href);
+}
+async function readManifest() {
+    if (!manifestURL || new URL(manifestURL).origin!==location.origin) return null;
+    const response=generatedManifest
+        ? await caches.match(virtual,{cacheName:storageKey})
+        : await fetch(manifestURL,{cache:'no-store',credentials:'omit',redirect:'error',
+            referrerPolicy:'no-referrer',signal:AbortSignal.timeout(2800)});
+    if (!response?.ok) return null;
+    const data=await response.json();
+    return data && typeof data==='object' && !Array.isArray(data) ? data : null;
+}
+async function checkIcons(data) {
+    const icons=Array.isArray(data?.icons)?data.icons:[];
+    for (const size of [192,512]) {
+        const icon=icons.find(i=>typeof i?.src==='string' && i.src.trim() &&
+            String(i.sizes).split(/\s+/).some(s=>s===size+'x'+size || s==='any'));
+        if (!icon) return false;
+        const url=new URL(icon.src,manifestURL);
+        if (!generatedManifest) continue;
+        const response=await caches.match(url.href,{cacheName:storageKey});
+        if (!response?.ok) return false;
+        const blob=await response.blob();
+        if (!blob.size || blob.type!=='image/png') return false;
+        if (window.createImageBitmap) {
+            const bitmap=await createImageBitmap(blob);
+            const valid=bitmap.width===size && bitmap.height===size;
+            bitmap.close();
+            if (!valid) return false;
+        }
+    }
+    return true;
+}
+function launchURL(data) {
+    if (typeof data?.start_url!=='string' || !data.start_url) return null;
+    try {
+        const start=new URL(data.start_url,manifestURL);
+        const scope=data.scope ? new URL(data.scope,manifestURL) : new URL('./',start);
+        if (scope.origin!==location.origin || !start.href.startsWith(base.href) ||
+            !start.pathname.startsWith(scope.pathname)) return null;
+        start.hash='';
+        return start.href;
+    } catch { return null; }
+}
+async function audit() {
+    await boundedCheck(()=>ready);
+    const data=await boundedCheck(readManifest);
+    const start=launchURL(data);
+    const [report,icons]=await Promise.all([snapshot(start),boundedCheck(()=>checkIcons(data)),boundedCheck(()=>splashReady,4200)]);
+    if (isApple) report.features.splash=!!document.querySelector('link[rel~="apple-touch-startup-image"]');
+    const {worker,cache}=report;
+    const checks=[];
+    const check=(id,ok,pass,problem,level='fail')=>{
+        checks.push({id,status:ok?'pass':level,message:ok?pass:problem});
+    };
+    check('secure',report.secure,'Secure context','Use HTTPS or a local development server.');
+    check('viewport',!!document.querySelector('meta[name="viewport"][content*="device-width"]'),
+        'Mobile viewport declared','Add a device-width viewport meta tag.','warn');
+    check('manifest',data && [data.name,data.short_name].some(s=>typeof s==='string' && s.trim()),
+        'Manifest has an app name','Check the linked manifest, its JSON and app name. Only same-origin manifests are inspected.');
+    check('launch',!!start,'Launch URL is in scope','Set start_url to a page inside the app and manifest scopes.');
+    check('display',['standalone','fullscreen','minimal-ui'].includes(data?.display),
+        'App display mode declared','Set the manifest display mode to standalone.','warn');
+    check('icons',icons,generatedManifest?'Generated app icons are available':'Manifest declares both icon sizes',
+        'Provide 192 and 512 pixel icons or a scalable icon. Check the saved files.');
+    check('worker',worker.controlled,'This worker controls the page',
+        'Check the worker path and scope, competing workers and caching settings.');
+    check('storage',report.storage.indexedDB,'IndexedDB is accessible','Allow browser storage for this site.');
+    check('cache',report.warmed && cache?.enabled,'Offline cache is enabled',
+        'Enable caching and wait for the first online load to finish.');
+    check('start',start && cache?.startSaved,'Launch page is saved',
+        'Save the public launch page using data-pages and data-precache.');
+    check('resources',cache?.missing===0,'Required files are readable',
+        cache ? 'Check the saved copy of '+cache.missingPaths[0]+'. Review response headers and cache limits.'
+              : 'Could not read the offline cache. Check the worker and reload.');
+    check('updates',!worker.deferred && !worker.waiting,'No pending update',
+        worker.deferred?'A release download failed. Reconnect to retry.':'Close old tabs to activate the update.','warn');
+    if (isApple && cfg.splash!=='off') check('splash',report.features.splash,
+        'Apple launch image links found','Check the launch artwork and image permissions.','warn');
+    return {status:['fail','warn','pass'].find(s=>checks.some(c=>c.status===s)),checks,diagnostics:report};
+}
 
     async function attachManifest() {
         const existing = linkedManifest()?.href;
@@ -590,6 +805,7 @@ async function changeView(url,back) {
         link.rel = 'manifest';
         link.href = virtual;
         document.head.append(link);
+        generatedManifest = true;
         return virtual;
     }
 
@@ -1087,8 +1303,7 @@ async function changeView(url,back) {
                 if (!installed()) mountInstaller();
             }
         } catch (err) {
-            console.warn('[Plugin PWA]', err.message);
-            emit('warning',{message:err.message});
+            warning(err);
         } finally {
             window.removeEventListener('beforeinstallprompt',rememberEarlyPrompt);
             earlyEvent = null;
@@ -1122,7 +1337,8 @@ async function changeView(url,back) {
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, prefetch, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
+        ready, version:release, prefetch, audit, diagnostics, storage:storageAPI,
+        splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
         get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });

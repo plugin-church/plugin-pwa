@@ -30,3 +30,13 @@ ol{margin:0;padding:0 0 0 24px}
 li{padding-left:4px;margin:14px 0;color:#48625a}
 li strong{color:#163d35}
 [data-pwa-offline]{margin-top:16px}
+.checks{margin-top:16px}
+.checks button{padding:15px 17px;font-size:15px;border:0}
+.checks button svg:last-child{margin:0}
+.checks button:disabled{opacity:.65}
+#results{padding:16px;border-top:1px solid #e5ebe6;font-size:14px}
+#results ul{list-style:none;padding:0;margin:12px 0 0}
+#results li{display:flex;gap:10px;margin:7px 0;padding:0}
+#results [data-status]::before{content:"!";border-radius:50%;text-align:center;background:#fff0c8;color:#714111;width:19px;flex:none;height:19px;font-weight:bold}
+#results [data-status="pass"]::before{content:"✓";background:#e5efe6;color:#164c43}
+#results [data-status="fail"]::before{background:#fbe5df;color:#9b2d14}

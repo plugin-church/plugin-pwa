@@ -1,9 +1,11 @@
-/* Plugin PWA · 0.4.0 · classic browser script */
+/* Plugin PWA · 0.5.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
     if (!script?.src || window.PluginPWA || window.top !== window) return;
     const cfg = script.dataset;
+    const release = '0.5.0';
+    let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
     if (base.origin !== location.origin || base.search || base.hash ||
@@ -124,6 +126,8 @@
 
     /*::cache::*/
     /*::navigation::*/
+    /*::storage::*/
+    /*::audit::*/
 
     async function attachManifest() {
         const existing = linkedManifest()?.href;
@@ -163,6 +167,7 @@
         link.rel = 'manifest';
         link.href = virtual;
         document.head.append(link);
+        generatedManifest = true;
         return virtual;
     }
 
@@ -281,8 +286,7 @@
                 if (!installed()) mountInstaller();
             }
         } catch (err) {
-            console.warn('[Plugin PWA]', err.message);
-            emit('warning',{message:err.message});
+            warning(err);
         } finally {
             window.removeEventListener('beforeinstallprompt',rememberEarlyPrompt);
             earlyEvent = null;
@@ -316,7 +320,8 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, prefetch, splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
+        ready, version:release, prefetch, audit, diagnostics, storage:storageAPI,
+        splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
         get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})
     });

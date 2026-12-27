@@ -1,4 +1,4 @@
-"""Optional compatibility check. Pass the 0.2.0 or 0.3.0 dist directory as the first argument."""
+"""Optional compatibility check. Pass the 0.2.0, 0.3.0 or 0.4.0 dist directory as the first argument."""
 import os
 import sys
 import threading
@@ -33,7 +33,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         return t
     try:
         t=visit()
-        assert t.evaluate('!PluginPWA.prefetch && PluginPWA.cache.enabled')
+        assert t.evaluate('!PluginPWA.audit && PluginPWA.cache.enabled')
         assert t.evaluate('PluginPWA.cache.info().then(i=>i.count)')==3
         deploy(current)
         t.evaluate("""async () => {
@@ -41,7 +41,7 @@ with preview() as (server,folder), sync_playwright() as pw:
             await reg.update();
         }""")
         t.wait_for_function('navigator.serviceWorker.ready.then(reg=>!!reg.waiting)')
-        assert t.evaluate('!PluginPWA.prefetch')
+        assert t.evaluate('!PluginPWA.audit')
         print('PASS worker update waits for the previous window to close')
         ctx.new_page()  # Keep the browser open without another controlled page.
         t.close()
@@ -54,15 +54,20 @@ with preview() as (server,folder), sync_playwright() as pw:
         print('PASS migration preserves the previous loader and cached page on failed dependency')
         ctx.set_offline(True)
         offline=visit()
-        assert offline.title()=='Library' and offline.evaluate('!PluginPWA.prefetch')
+        assert offline.title()=='Library' and offline.evaluate('!PluginPWA.audit')
         assert offline.evaluate('getComputedStyle(document.body).color')=='rgb(0, 128, 128)'
         offline.close()
-        css.write_text('body{color:navy}')
+        # Reconnecting can precede recovery of the actual origin.
+        t.evaluate("""document.addEventListener('plugin-pwa:update:deferred',()=>{
+            window.retryObserved=true;
+        },{once:true})""")
         ctx.set_offline(False)
+        t.wait_for_function('window.retryObserved')
+        css.write_text('body{color:navy}')
         t.wait_for_function('!PluginPWA.update.deferred')
         ctx.set_offline(True)
         updated=visit()
-        assert updated.evaluate('!!PluginPWA.prefetch && PluginPWA.cache.enabled')
+        assert updated.evaluate('!!PluginPWA.audit && PluginPWA.cache.enabled')
         assert updated.evaluate('getComputedStyle(document.body).color')=='rgb(0, 0, 128)'
         print('PASS automatic recovery and offline restart with the new version')
     finally:
