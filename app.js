@@ -90,6 +90,8 @@ document.addEventListener('click',async event=>{
 });
 function navigate(event) {
     const page = ['saved','check'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'explore';
+    const view = document.getElementById(page);
+    const changed = view.hidden;
     if (sheet.open) sheet.close();
     document.querySelectorAll('main > section').forEach(el=>el.hidden=el.id!==page);
     document.querySelectorAll('nav a').forEach(el=>{
@@ -101,6 +103,7 @@ function navigate(event) {
     if (event) {
         window.scrollTo(0,0);
         $('main').focus({preventScroll:true});
+        if (changed) pwa?.transition?.(view);
     }
     if (event && page==='check') refresh();
 }
