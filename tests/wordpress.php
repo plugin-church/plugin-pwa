@@ -58,6 +58,11 @@ namespace PluginPWA\WordPress {
     $options=config(['install'=>['color'=>'#090909']]);
     verify($options['theme']==='#aabbcc' && $options['install']['color']==='#090909' && $options['splash']['icon']===$options['icon'], 'Overrides');
     verify($options['caching']['precache']===['./'], 'Public start');
+    $rules = [['match'=>'./library-data']];
+    $custom = config(['caching'=>['rules'=>$rules, 'precache'=>[]], 'install'=>['prompt'=>'off']]);
+    verify($custom['caching']===['rules'=>$rules, 'precache'=>[]], 'Lists must replace defaults');
+    verify($custom['install']['color']==='#287c8a' && $custom['install']['prompt']==='off', 'Preserve adjacent settings');
+    echo "PASS replace cache lists without inheriting unrelated page rules or losing branding\n";
     verify(sanitize_settings(['path'=>'../unsafe'])===settings(), 'Invalid folder');
     verify(sanitize_settings(['path'=>'wp-admin/'])===settings(), 'Admin folder');
     echo "PASS color, app icon and start page overrides and folder validation\n";

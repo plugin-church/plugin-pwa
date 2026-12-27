@@ -1,4 +1,4 @@
-# Plugin PWA · 0.6.0
+# Plugin PWA · 0.6.1
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
@@ -24,6 +24,10 @@ Leave out `data-pages` if the server already marks public HTML with `Cache-Contr
 The example uses `data-instant` to open previously saved public pages immediately and refresh them in the background. Omit it if navigation should check the server first. Pages and public data refresh when visitors return to the app. The library leaves the visible page in place.
 
 ## Try the demo
+
+[Field Notes](examples/README.md) is a standalone trail guide with four illustrated trails, local bookmarks, an install button and an offline test. Run `python3 examples/pages.py --serve` and open [the project preview](http://127.0.0.1:8080/plugin-pwa/). The static site for GitHub Pages lives on [the gh-pages branch](https://github.com/plugin-church/plugin-pwa/tree/gh-pages).
+
+## Test the multi-page settings example
 
 From the extracted project folder, run `python3 preview.py` and open [the local demo](http://127.0.0.1:8080/). Choose **Run readiness check** to inspect the saved files. Open the offline guide, mark it as read and disconnect. Follow its link back to settings and reopen the guide offline to see that the preference persisted. The preview server exposes only the demo and the two built scripts. Desktop visitors can use **Install Field Notes**. On mobile the prompt is automatic by default. Browser emulation can preview the interface. Use a real device and HTTPS for final installation checks.
 
@@ -139,8 +143,8 @@ If another browser process, crawler or device requests a generated URL directly,
 The package includes the built scripts, editable source, a loopback demo and tests. The bundled [pwa-install component](https://github.com/khmyznikov/pwa-install) is pinned at 0.7.0. Its browser bundle and notices are included locally. No runtime CDN request is needed. Third-party notices are in `vendor/NOTICES.txt` and the built client script. Keep those notices with any redistribution.
 
 - Rebuild the two scripts after editing `src/` with `python3 build.py`. The build inlines the guide styles and the local vendor bundle.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
-- To test an upgrade from 0.2.0, 0.3.0, 0.4.0 or 0.5.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/pages.py`, `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
+- To test an upgrade from 0.2.0, 0.3.0, 0.4.0, 0.5.0 or 0.6.0, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 

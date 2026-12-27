@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Plugin PWA for WordPress
  * Description: Loads Plugin PWA in a chosen site folder using WordPress and optional Elementor branding.
- * Version: 0.6.0
+ * Version: 0.6.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Plugin Church
@@ -13,7 +13,7 @@ namespace PluginPWA\WordPress;
 defined('ABSPATH') || exit;
 
 const OPTION = 'plugin_pwa_wordpress';
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 
 function settings() {
     return array_merge([
@@ -122,6 +122,16 @@ function branding() {
     ];
 }
 
+/** Merge named options, but replace ordered lists (including an explicit empty list). */
+function merge_config(array $base, array $overrides) {
+    foreach ($overrides as $key => $value) {
+        $map = is_array($value) && $value && array_keys($value) !== range(0, count($value) - 1);
+        $base[$key] = $map && isset($base[$key]) && is_array($base[$key])
+            ? merge_config($base[$key], $value) : $value;
+    }
+    return $base;
+}
+
 /** Build neutral browser options. Never expose raw kit data or WP options. */
 function config(array $overrides = []) {
     $options = settings();
@@ -142,7 +152,7 @@ function config(array $overrides = []) {
             'precache' => ['./'],
         ];
     }
-    return array_replace_recursive((array) apply_filters('plugin_pwa_config', $defaults), $overrides);
+    return merge_config((array) apply_filters('plugin_pwa_config', $defaults), $overrides);
 }
 
 /** Also callable from a standalone template that never runs wp_head(). */

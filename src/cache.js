@@ -51,14 +51,16 @@ function observeWorker(reg) {
     announce();
 }
 function initialResources() {
-    const urls = [script.src], critical = [script.src];
+    const optional = [], critical = new Set([script.src]);
     for (const el of document.querySelectorAll('link[rel~="stylesheet"][href],script[src],img[src],link[rel~="preload"][as="font"]')) {
         if (el.loading === 'lazy') continue;
         const url = el.currentSrc || el.src || el.href;
-        if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.push(url);
-        if (urls.length < 48) urls.push(url);
+        if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.add(url);
+        else if (optional.length < 48) optional.push(url);
     }
-    return {urls,critical,document:location.href.split('#')[0]};
+    // Images earlier in the DOM must not crowd out the scripts needed to boot.
+    const urls = [...new Set([...critical,...optional])].slice(0,48);
+    return {urls,critical:[...critical],document:location.href.split('#')[0]};
 }
 async function configureCache(generated) {
     const rules = [
@@ -78,8 +80,8 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol',{protocol:6},2200)!==6) throw Error('Waiting for the new worker.');
-    const policy = {config,...resources,protocol:6,loader:script.src};
+    if (controlledAtLoad && await askWorker('protocol',{protocol:7},2200)!==7) throw Error('Waiting for the new worker.');
+    const policy = {config,...resources,protocol:7,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;

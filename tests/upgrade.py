@@ -1,5 +1,6 @@
-"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0 or 0.5.0 dist directory as the first argument."""
+"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0, 0.5.0 or 0.6.0 dist directory as the first argument."""
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -10,6 +11,8 @@ from preview import preview
 old = Path(sys.argv[1])
 old_client = (old/'plugin-pwa.js').read_text()
 current = Path(__file__).resolve().parents[1]/'dist'
+version = re.search(r'\d+\.\d+\.\d+', (current/'plugin-pwa.js').read_text().splitlines()[0])[0]
+is_current = f'PluginPWA.version==="{version}"'
 with preview() as (server,folder), sync_playwright() as pw:
     def deploy(source):
         for script in ['plugin-pwa.js','plugin-pwa-sw.js']:
@@ -33,7 +36,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         return t
     try:
         t=visit()
-        assert t.evaluate('!PluginPWA.freshness && PluginPWA.cache.enabled')
+        assert t.evaluate('PluginPWA.cache.enabled') and not t.evaluate(is_current)
         assert t.evaluate('PluginPWA.cache.info().then(i=>i.count)')==3
         deploy(current)
         t.evaluate("""async () => {
@@ -41,7 +44,7 @@ with preview() as (server,folder), sync_playwright() as pw:
             await reg.update();
         }""")
         t.wait_for_function('navigator.serviceWorker.ready.then(reg=>!!reg.waiting)')
-        assert t.evaluate('!PluginPWA.freshness')
+        assert not t.evaluate(is_current)
         print('PASS worker update waits for the previous window to close')
         ctx.new_page()  # Keep the browser open without another controlled page.
         t.close()
@@ -54,7 +57,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         print('PASS migration preserves the previous loader and cached page on failed dependency')
         ctx.set_offline(True)
         offline=visit()
-        assert offline.title()=='Library' and offline.evaluate('!PluginPWA.freshness')
+        assert offline.title()=='Library' and not offline.evaluate(is_current)
         assert offline.evaluate('getComputedStyle(document.body).color')=='rgb(0, 128, 128)'
         offline.close()
         # Reconnecting can precede recovery of the actual origin.
@@ -67,7 +70,7 @@ with preview() as (server,folder), sync_playwright() as pw:
         t.wait_for_function('!PluginPWA.update.deferred')
         ctx.set_offline(True)
         updated=visit()
-        assert updated.evaluate('!!PluginPWA.freshness && PluginPWA.cache.enabled')
+        assert updated.evaluate(is_current) and updated.evaluate('PluginPWA.cache.enabled')
         assert updated.evaluate('getComputedStyle(document.body).color')=='rgb(0, 0, 128)'
         print('PASS automatic recovery and offline restart with the new version')
     finally:

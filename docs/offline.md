@@ -16,6 +16,7 @@ For a public app that starts at `/app/`, put both scripts in that folder and inc
 ```
 
 - `data-pages` marks exact public HTML paths that may lack a `Cache-Control: public` response header. Use space-separated paths relative to the scope or root-relative paths inside it. Keep the trailing slash when the canonical URL has one.
+- A navigation to `./#saved` uses the saved document at `./` and keeps the fragment in the browser. Query strings are still subject to the normal restrictions.
 - `data-precache` requests copies during startup. Include additional CSS, fonts, images and scripts for pages people should open before visiting them. The worker does not crawl links, parse dependencies from prefetched HTML or follow redirects.
 - `data-instant` or `caching.instant: true` serves eligible saved HTML immediately, including still-usable stale copies. Each normal navigation revalidates in the background. An explicit reload or a pending version change checks the network first. Use this only for public content that can be a visit behind. Leave it out for network-first navigation.
 - `data-cache-version` identifies a release. Keep it stable across pages and change it when publishing a new set of resources. See [updates](#updates).
@@ -105,7 +106,7 @@ A background refresh updates the stored copy. A page that has already rendered d
 
 Use integer milliseconds or whole durations such as `500ms`, `30s`, `5m`, `2h` or `1d`. A shorter server max-age bounds freshness. A zero maxStale disables the extra stale window. A zero timeout disables the timed race. The default timeout is 1.8 seconds and applies when a saved response exists. Network errors and HTTP 408, 429 and 5xx preserve the last usable copy. An offline navigation without one gets a [customizable retry screen](navigation.md#offline-screen). A JSON request without a usable response fails normally.
 
-The runtime holds up to 100 entries and 25 MiB of decoded response bodies by default. Configure up to 500 entries and 100 MiB. Single items over 5 MiB are skipped. Pruning favors core resources, then recently saved items. These limits exclude the manifest, icons, launch images and storage overhead. Cache Storage holds responses. IndexedDB tracks rules, timestamps and byte counts per app scope. The worker uses anonymous background requests for page and asset copies. The first visit or a revalidation can therefore involve an extra GET. Only use safe, read-only routes.
+The runtime holds up to 100 entries and 25 MiB of decoded response bodies by default. Configure up to 500 entries and 100 MiB. Single items over 5 MiB are skipped. Pruning prioritizes the start page, loader, precache list and eligible in-scope scripts and stylesheets detected at launch. Other files compete for remaining space by save time. Leave room for the complete launch set and use `PluginPWA.audit()` to check that the files are readable. These limits exclude the manifest, icons, launch images and storage overhead. Cache Storage holds responses. IndexedDB tracks rules, timestamps and byte counts per app scope. The worker uses anonymous background requests for page and asset copies. The first visit or a revalidation can therefore involve an extra GET. Only use safe, read-only routes.
 
 ### Exclusions
 

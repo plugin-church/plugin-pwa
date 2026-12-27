@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="application-name" content="Field Notes">
+  <meta name="theme-color" content="#17463b">
+  <title>Field Notes · Explore</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./app.css">
+  <script defer src="./plugin-pwa.js" data-prompt="manual" data-pages="./ ./index.html"
+    data-precache="./ ./index.html ./icon.svg" data-instant data-cache-version="field-1"
+    data-description="A pocket collection of four illustrated trails."
+    data-install-description="Keep your trails and bookmarks handy, even without a connection."></script>
+  <script defer src="./landscapes.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#explore"><img src="./icon.svg" alt="" width="38" height="38">Field Notes</a>
+    <nav aria-label="Main">
+      <a href="#explore"><span data-icon="compass"></span>Explore</a>
+      <a href="#saved"><span data-icon="bookmark"></span>Saved</a>
+      <a href="#check"><span data-icon="pulse"></span>App check</a>
+    </nav>
+    <a id="status" href="#check" aria-live="polite">Preparing…</a>
+    <button data-pwa-install hidden class="round" aria-label="Install Field Notes" aria-haspopup="dialog" title="Install Field Notes"><span data-icon="install"></span></button>
+  </header>
+  <main tabindex="-1">
+    <section id="explore">
+      <div id="feature"></div>
+      <div class="other">
+        <h2>More trails</h2>
+        <div id="trails"></div>
+      </div>
+    </section>
+    <section id="saved" class="narrow" hidden>
+      <h1>Saved trails</h1>
+      <p id="empty">Tap the bookmark on a trail to keep it here on this device.</p>
+      <div id="collection"></div>
+      <a class="link" href="#explore">Explore all trails <span aria-hidden="true">→</span></a>
+    </section>
+    <section id="check" class="narrow" hidden>
+      <h1>App check</h1>
+      <p id="build"></p>
+      <article>
+        <h2>Try it offline</h2>
+        <ol>
+          <li>Wait for <b>Offline ready</b> in the header.</li>
+          <li>Bookmark a trail in <a href="#explore">Explore</a>.</li>
+          <li>Turn on airplane mode and switch off Wi-Fi. Reload this page and open <a href="#saved">Saved</a>.</li>
+        </ol>
+        <button class="solid" data-pwa-install hidden aria-haspopup="dialog"><span data-icon="install"></span>Install Field Notes</button>
+      </article>
+      <article>
+        <h2>On this device</h2>
+        <p id="summary" role="status">Checking your saved files…</p>
+        <button class="solid" id="audit"><span data-icon="pulse"></span>Run checks</button>
+        <ul id="checks"></ul>
+      </article>
+      <p>Field Notes is a Plugin PWA demo. These four trails are fictional. Bookmarks stay in this browser.</p>
+    </section>
+    <noscript>Turn on JavaScript to explore this trail guide and try it offline.</noscript>
+  </main>
+  <dialog aria-labelledby="title">
+    <button class="round close" aria-label="Close trail" autofocus><span data-icon="close"></span></button>
+    <div id="detail"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

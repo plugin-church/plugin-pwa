@@ -237,6 +237,19 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as httpd, tempfile.TemporaryDi
         ready(page)
         assert not info(page)['enabled'] and not urls(page)
         print('PASS privacy changes evict a saved copy and opt-out disables runtime caching')
+        # Start with empty storage and room for only the six launch files.
+        state.update(disabled=False,revision='D',limit=6)
+        page.reload()
+        ready(page)
+        report=page.evaluate("PluginPWA.cache.precache('./later.css')")
+        assert expected - {'cover.svg'} == urls(page),urls(page)
+        assert not report['saved'] and report['skipped']==['./later.css'],report
+        ctx.set_offline(True)
+        state['offline']=True
+        page.reload()
+        ready(page)
+        assert page.evaluate('getComputedStyle(document.body).color')=='rgb(1, 2, 3)'
+        print('PASS first visit protects the launch stylesheet under cache pressure and reports dropped writes')
     finally:
         ctx.close()
         httpd.shutdown()

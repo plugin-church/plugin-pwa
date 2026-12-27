@@ -1,7 +1,7 @@
-/* Plugin PWA 0.6.0 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.6.1 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.6.0';
+const release = '0.6.1';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -307,7 +307,8 @@ async function metadata(url,response,cfg,rule) {
         (imageFile.test(path) && !/^image\//i.test(type)) ||
         (fontFile.test(path) && !/font/i.test(type)))) return null;
     const {time,freshUntil}=freshnessWindow(response,rule);
-    const core = !!(cfg.precache.includes(url) || url===base || url===cfg.loader);
+    const core = !!(cfg.precache.includes(url) || cfg.critical?.includes(url) ||
+        url===base || url===cfg.loader);
     return {url,slot:slotFor(cfg),kind:rule.kind,time,bytes,freshUntil,until:freshUntil+rule.maxStale,core};
 }
 let generation = 0;
@@ -350,7 +351,8 @@ async function write(url, response, cfg, rule, epoch) {
             throw error;
         }
         await prune(cfg);
-        return true;
+        // A full cache may have rejected this optional file to preserve the launch files.
+        return !!(await entries('get',url));
     });
     if (stored) await notify('cache:update',{url,kind:rule.kind,time:row.time});
     return stored;
@@ -422,8 +424,8 @@ p{margin:0 0 24px;color:#465459}a{display:inline-block;padding:13px 24px;font-we
             'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"}});
 }
 
-async function serve(request, cfg, rule, background) {
-    const url = request.url, epoch = generation;
+async function serve(request, cfg, rule, background, url = request.url) {
+    const epoch = generation;
     const cached = await read(url,rule).catch(()=>null);
     if (cached && rule.freshness) cached.response=annotatedJSON(cached.response,'cache',cached.meta);
     // A newly activated worker needs the matching loader to run the migration.
@@ -501,16 +503,19 @@ async function handle(request,background) {
         const stored = await caches.match(request.url,{cacheName:installBucket}).catch(()=>null);
         if (stored) return stored;
     }
+    // Fragments select a view within a document. Some browsers include them
+    // even on a navigation reload. Keep the request and address bar intact.
+    const href = request.mode==='navigate' ? request.url.split('#')[0] : request.url;
     // Only declared document navigations share HTML. Keep the address bar and
     // all ordinary fetch calls, query strings and unrelated pages untouched.
-    if (request.mode==='navigate' && cfg?.enabled && cfg.shell?.routes.includes(request.url)) {
+    if (request.mode==='navigate' && cfg?.enabled && cfg.shell?.routes.includes(href)) {
         const target=new URL(cfg.shell.url);
         const shellRequest=new Request(target,{credentials:'omit',cache:request.cache,
             redirect:'error',referrerPolicy:'no-referrer',signal:request.signal});
         return serve(shellRequest,cfg,route(cfg,target),background);
     }
-    const rule = route(cfg,new URL(request.url),request);
-    return rule ? serve(request,cfg,rule,background) : fetch(request);
+    const rule = route(cfg,new URL(href),request);
+    return rule ? serve(request,cfg,rule,background,href) : fetch(request);
 }
 self.addEventListener('fetch',event => {
     const r = event.request, h = r.headers;
@@ -550,12 +555,16 @@ async function collectSlots(active) {
             await caches.delete(key);
     }
 }
-function requiredURLs(data,cfg,prior) {
-    const required=new Set(cfg.precache);
+function launchAssets(data,cfg) {
+    const required=new Set();
     for (const item of data.critical || []) {
         const url=new URL(item,base);
         if (route(cfg,url)?.kind==='asset') required.add(url.href);
     }
+    return [...required];
+}
+function requiredURLs(data,cfg,prior) {
+    const required=new Set([...cfg.precache,...cfg.critical]);
     for (const path of [base,data.document]) {
         if (!path) continue;
         const url=new URL(shellKey(cfg.shell,new URL(path,base).href));
@@ -602,13 +611,17 @@ async function prepare(cfg,paths) {
 let configurations = Promise.resolve();
 async function configure(data) {
     const prev=await configuration();
-    if (prev && data.protocol!==6) return {enabled:prev.enabled,changed:false};
+    if (prev && data.protocol!==7) return {enabled:prev.enabled,changed:false};
     const cfg=policy(data.config);
     if (data.loader && route(cfg,new URL(data.loader))?.kind==='asset') cfg.loader=data.loader;
     const priorPolicy={...prev};
     delete priorPolicy.slot;
+    // Launch dependencies belong to this release. Visiting a page with other
+    // styles must not replace the cache or pin every asset on the site.
+    delete priorPolicy.critical;
     if (JSON.stringify(priorPolicy)===JSON.stringify(cfg)) return {enabled:cfg.enabled,changed:false};
     const epoch=generation;
+    cfg.critical=launchAssets(data,cfg);
     cfg.slot=namespace+'#'+crypto.randomUUID();
     let committed=false;
     try {
@@ -662,7 +675,7 @@ async function inspect(cfg,data) {
 }
 async function command(data,background) {
     // Keep old clients functional offline without allowing policy downgrades.
-    if (data.action === 'protocol') return [4,5,6].includes(data.protocol) ? data.protocol : 3;
+    if (data.action === 'protocol') return [4,5,6,7].includes(data.protocol) ? data.protocol : 3;
     if (data.action === 'configure') {
         const update = configurations.then(()=>configure(data));
         configurations=update.catch(()=>{});

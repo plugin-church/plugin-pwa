@@ -26,7 +26,7 @@ The plugin serves `plugin-pwa.js` and `plugin-pwa-sw.js` under that folder, so r
 
 Use same-origin artwork. For best results use a 512 px square site icon and a logo with sufficient contrast against the splash background. Only the selected public fields are emitted. Raw kit settings remain on the server. The adapter looks for named palette entries, such as primary, brand, accent and secondary. A linked manifest or existing startup image keeps precedence over generated resources.
 
-The settings page overrides detected colors. The `plugin_pwa_config` filter can adjust the full configuration. Per-template options take precedence over the filter. If a logo changes at the same URL, set a new `revision` to regenerate saved artwork. Clear page caches after changing the site identity.
+The settings page overrides detected colors. The `plugin_pwa_config` filter can adjust the full configuration. Per-template options take precedence over the filter. Named options merge individually. Lists like `rules` and `precache` replace their entire defaults, and `[]` clears a list. Include the public start rule in a custom list if you still need it and have no public shell. If a logo changes at the same URL, set a new `revision` to regenerate saved artwork. Clear page caches after changing the site identity.
 
 ## Custom app templates
 

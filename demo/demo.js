@@ -49,9 +49,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
         const cache = PluginPWA.cache;
         await cache.ready;
-        const {entries} = await cache.info();
-        const root = new URL('./', location.href).href;
-        if (![root, root+'plugin-pwa.js'].every(url => entries.some(row=>row.url===url))) throw Error();
+        const report = await PluginPWA.diagnostics();
+        if (!report.cache?.startSaved || report.cache.missing) throw Error();
         state.textContent = 'Available offline';
         function updateHint() {
             tip.textContent = navigator.onLine

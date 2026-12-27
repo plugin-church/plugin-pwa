@@ -88,12 +88,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,sync_playwright() as
         print('PASS HTTP Age, network and saved provenance, unavailable server and unmarked responses')
         state['down']=True
         t.context.set_offline(True)
-        for path in ['feed/','books','home/']:
+        for path in ['feed/','books','home/','library#saved']:
             r=t.goto(base+path)
             assert r.status==200 and t.url==base+path and t.evaluate('window.booted')
             assert t.locator('main').evaluate("m=>getComputedStyle(m).color")=='rgb(0, 0, 128)'
         assert read(t)[0]['source']=='cache'
-        for path in ['feed/?preview=1','feed/extra/','login/','other/']:
+        for path in ['feed/?preview=1','feed/?preview=1#saved','feed/extra/','login/','other/']:
             assert not t.evaluate("u=>fetch(u).then(()=>true,()=>false)",base+path)
             other=t.context.new_page()
             try:
