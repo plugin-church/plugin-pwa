@@ -3,14 +3,18 @@
 #sheet.iphone .sheet-head::before,.phone .rotate{display:none}
 #sheet.iphone .sheet-head h2{font-size:clamp(22px,6vw,26px)}
 #sheet.iphone #close-sheet{width:44px;height:44px;font-size:31px;line-height:1}
-.phone{flex:1;display:flex;flex-direction:column;min-height:0;color:var(--ink);font-size:clamp(18px,4.9vw,21px);line-height:1.38}
+.phone{--highlight:#ffda00;flex:1;display:flex;flex-direction:column;min-height:0;color:var(--ink);font-size:clamp(18px,4.9vw,21px);line-height:1.38}
 .phone-scroll{overflow:auto;overscroll-behavior:contain;flex:1;padding:2px var(--sheet-pad) 6px}
-.phone .views{display:flex;padding:3px;margin:0 0 10px;background:#e8f0f0;border-radius:14px}
-.phone .views label{flex:1;position:relative;cursor:pointer}
+.phone .tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 8px;padding-inline:var(--sheet-pad)}
+.phone .views{display:flex;align-items:center;position:relative;color:#486268;font-size:13px;font-weight:600}
+.phone .views::before{content:"";position:absolute;inset:6px 0;background:#edf2f3;border-radius:10px}
+.phone .views label{display:grid;place-items:center;position:relative;min-height:44px;min-width:48px;cursor:pointer}
 .phone .views input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
-.phone .views span{display:grid;place-items:center;text-align:center;padding:5px;min-height:44px;font-size:16px;font-weight:600;border-radius:11px}
-.phone .views input:checked+span{background:#10484e;color:white}
+.phone .views span{margin:3px;padding:5px 8px;border-radius:7px;line-height:1.25}
+.phone .views input:checked+span{background:white;box-shadow:0 1px 3px #17394038;color:#103d44}
 .phone .views input:focus-visible+span{outline:3px solid var(--teal);outline-offset:2px}
+.phone .picture-key{font-size:clamp(15px,4.2vw,17px);font-weight:500;color:#233c41;margin-bottom:6px}
+.phone.plain .picture-key{display:none}
 .phone .read-first{font-size:16px;margin-bottom:clamp(8px,1.6dvh,16px);color:#455c60}
 .phone ol{padding:0;list-style:none;counter-reset:step}
 .phone li{counter-increment:step;position:relative;min-height:32px;padding:2px 0 0 43px;color:#233c41}
@@ -20,55 +24,62 @@
 .phone li+li{margin-top:clamp(13px,2.7dvh,23px)}
 .phone li::before{content:counter(step);position:absolute;left:0;top:0;border-radius:50%;width:32px;line-height:32px;text-align:center;background:#dff1ee;color:#10474b;font-weight:700;font-size:18px}
 /* Let assistive technology read the same steps in either view. */
-.phone:not(.plain) :is(.instruction,.read-first){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.phone .cue span,.phone:not(.plain) :is(.instruction,.read-first){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
 .phone:not(.plain) ol{padding-top:clamp(0px,calc(6dvh - 30px),12px)}
 .phone:not(.plain) li{padding-top:0}
 .phone:not(.plain) li::before{top:50%;transform:translateY(-50%)}
-.phone .sample{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 10px;min-height:clamp(40px,8dvh,54px);border-radius:14px;background:#f0f0f3;font-size:16px;line-height:1.25;color:#121214;pointer-events:none;user-select:none;-webkit-user-select:none}
-.phone .sample.actions{display:grid;grid-template-columns:.9fr 1fr 1.1fr 1fr;gap:0;align-items:start;padding:8px 3px;background:#f7f7f9;font-size:clamp(11px,3.2vw,14px);line-height:1.15;text-align:center;letter-spacing:-.02em}
+.phone .sample{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 10px;min-height:clamp(46px,8dvh,54px);border-radius:14px;background:#f0f0f3;font-size:16px;line-height:1.25;color:#121214;pointer-events:none;user-select:none;-webkit-user-select:none}
+.phone .sample.actions{display:grid;grid-template-columns:.8fr 1fr 1.2fr 1fr;gap:0;align-items:start;padding:9px 7px 8px 2px;background:#f7f7f9;font-size:clamp(11px,3.2vw,14px);line-height:1.15;text-align:center;letter-spacing:-.02em}
 .phone .actions .safari-icon{display:block;margin:0 auto 6px;width:clamp(44px,15vw,66px);height:auto;aspect-ratio:1;padding:clamp(12px,4.1vw,18px);border-radius:50%;background:#e4e4e7;stroke-width:1.6}
-.phone .view-more svg,.phone .confirm b{box-shadow:0 0 0 3px #ffcf57}
+.phone .target{position:relative}
+.phone .target::after{content:"";position:absolute;inset:0;border:5px solid var(--highlight);border-radius:12px;box-shadow:0 0 0 1px #a27402,inset 0 0 0 1px #a27402;pointer-events:none}
+.phone .view-more::after{inset:-7px -5px -7px -4px}
+.phone .confirm b::after{inset:-6px}
 .phone .actions .view-more svg{stroke-width:2.2}
 .phone .home{justify-content:flex-start;gap:12px;padding-left:16px}
-.phone .legacy-home{flex-direction:row-reverse}
+.phone .legacy-home{flex-direction:row-reverse;padding-inline:14px}
 .phone .home svg{stroke-width:1.6}
 .phone .confirm span,.phone .confirm b{display:grid;place-items:center;border-radius:24px;height:32px}
 .phone .confirm span{width:32px;flex:none;background:#fff;font-size:23px}
 .phone .confirm strong{font-size:clamp(13px,3.8vw,16px);text-align:center;color:inherit;letter-spacing:-.03em}
 .phone .confirm b{background:#1264d8;color:#fff;padding-inline:10px;font-size:15px;font-weight:600}
-.phone .sample.bar{padding:3px 9px;color:#52636f}
-.phone .bar svg{width:100%;height:clamp(32px,5.4dvh,42px)}
-.phone .compact,.phone:is([data-menu=more],[data-menu=page]) .toolbar,.phone.plain .sample{display:none}
+.phone .sample.bar{padding:2px 10px;color:#52636f}
+.phone .strip{position:relative;flex:1;max-width:326px;margin:auto}
+.phone .bar svg{display:block;width:100%;height:auto}
+.phone .bar .target{position:absolute;top:50%;left:50%;width:44px;height:42px;transform:translate(-50%,-50%)}
+.phone .bar .compact,.phone:is([data-menu=more],[data-menu=page]) .toolbar,.phone.plain .sample{display:none}
 .phone:is([data-menu=more],[data-menu=page]) .compact{display:block}
-.phone[data-menu=page] .mark{transform:translateX(-197px)}
-#sheet-body .phone .missing{margin:0 auto 5px;min-height:48px;font-size:17px;line-height:1.3;padding:9px 16px;background:transparent;color:#11474d;text-decoration:underline;text-underline-offset:4px}
+/* Match the centers of the controls in the 280-unit toolbar above. */
+.phone[data-menu=more] .bar .target{left:calc(100% * 260 / 280)}
+.phone[data-menu=page] .bar .target{left:calc(100% * 63 / 280)}
+#sheet-body .phone .missing{margin:0;min-height:44px;font-size:16px;line-height:1.3;padding:8px 0;background:transparent;color:#11474d;text-decoration:underline;text-underline-offset:4px}
 .phone-help{flex:none;text-align:center}
-.phone .cue,.phone .rotate{padding:10px var(--sheet-pad) max(6px,env(safe-area-inset-bottom));font-weight:600;background:#10484e;color:white;position:relative}
-.phone .cue svg{display:block;height:36px;margin:4px 0 0;position:relative;left:50%;transform:translateX(-50%);color:#ffe295;pointer-events:none}
-.phone[data-menu=more] .cue svg{left:calc(100% - 40px + var(--sheet-pad))}
-.phone[data-menu=page] .cue svg{left:calc(84px - var(--sheet-pad))}
+.phone .rotate{padding:8px var(--sheet-pad) max(8px,env(safe-area-inset-bottom));font-size:16px}
+.phone .cue{position:relative;padding:6px 0 max(2px,env(safe-area-inset-bottom))}
+.phone .cue svg{display:block;position:relative;left:50%;transform:translateX(-50%);color:var(--highlight);pointer-events:none}
+.phone[data-menu=more] .cue svg{left:calc(100% - 40px)}
+.phone[data-menu=page] .cue svg{left:84px}
 @media(prefers-reduced-motion:no-preference){
- .phone .cue svg{animation:point 1.25s ease-in-out 2}
- @keyframes point{50%{translate:0 -7px}}
+ .phone .cue svg{animation:point 1.6s ease-in-out 3}
+ @keyframes point{50%{transform:translate(-50%,-6px)}}
 }
 @media(max-width:350px){
- .phone .sample{font-size:15px;padding-inline:7px}
+ .phone .sample{font-size:15px}
+ .phone .confirm{padding-inline:8px}
+ .phone .tools{padding-inline:12px}
+ #sheet-body .phone .missing{font-size:15px}
  .phone li{font-size:17px;padding-left:38px}
  .phone li::before{width:30px;line-height:30px}
 }
 @media(max-height:560px){
  .phone-scroll{padding-bottom:4px}
- .phone .views{margin-bottom:6px}
- .phone .sample.actions{padding-block:5px}
  .phone .actions .safari-icon{margin-bottom:4px}
- #sheet-body .phone .missing{min-height:44px;margin-bottom:0}
  .phone .read-first{margin-bottom:6px}
  .phone li+li{margin-top:6px}
- .phone .cue{font-size:17px;padding-top:8px}
- .phone .cue svg{height:32px}
+ .phone .cue svg{height:52px}
 }
 @media(orientation:landscape){
  .phone .cue{display:none}
- .phone .rotate{display:block;font-size:16px;padding-block:8px max(8px,env(safe-area-inset-bottom))}
+ .phone .rotate{display:block}
  #sheet.iphone{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
 }

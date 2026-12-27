@@ -55,8 +55,8 @@ with sync_playwright() as p:
             assert icons.evaluate_all('''icons=>icons.every(icon=>
                 icon.getAttribute('aria-hidden')==='true' && getComputedStyle(icon).pointerEvents==='none'
                 && icon.getBoundingClientRect().width>=20)''')
-            plain = sheet.get_by_role('radio',name='Steps only')
-            pictures = sheet.get_by_role('radio',name='With pictures')
+            plain = sheet.get_by_role('radio',name='Text')
+            pictures = sheet.get_by_role('radio',name='Pictures')
             samples = sheet.locator('.sample:visible')
             assert pictures.is_checked() and samples.count() == 4
             assert 'Add to Home Screen' in samples.nth(2).inner_text()
@@ -64,6 +64,19 @@ with sync_playwright() as p:
             assert all(label in accessible for label in [*labels, 'if shown.', 'in the top right.'])
             assert 'Copy' not in accessible
             def check_pictures():
+                assert sheet.locator('.picture-key').is_visible()
+                assert sheet.locator('.bar svg:visible').count() == 1
+                assert sheet.locator('.target').evaluate_all('''targets=>{
+                    const styles=targets.map(el=>getComputedStyle(el, '::after'));
+                    return targets.length===4 && targets[2].classList.contains('sample')
+                        && styles.every(s=>s.border===styles[0].border && parseFloat(s.borderWidth)>=4
+                            && s.borderColor==='rgb(255, 218, 0)' && s.borderStyle==='solid');
+                }''')
+                assert sheet.locator('.views').evaluate('''e=>{
+                    const r=e.getBoundingClientRect();
+                    return r.top>=e.closest('.phone').querySelector('ol').getBoundingClientRect().bottom-1
+                        && r.width<=innerWidth/2 && r.right<=innerWidth && r.height>=44;
+                }''')
                 assert sheet.locator('li .instruction').evaluate_all('''items=>items.length===4 &&
                     items.every(e=>e.offsetWidth===1 && getComputedStyle(e).clipPath!=='none')''')
                 assert samples.evaluate_all('''rows=>rows.every(row=>{
@@ -85,6 +98,7 @@ with sync_playwright() as p:
             assert 'Example' not in sheet.inner_text()
             plain.click()
             assert plain.is_checked() and samples.count() == 0
+            assert sheet.locator('.picture-key').is_hidden()
             assert sheet.locator('.instruction').first.bounding_box()['width'] > 100
             assert steps.last.inner_text() == 'Tap Add in the top right.'
             assert 'Open as Web App' not in sheet.inner_text()
@@ -93,18 +107,41 @@ with sync_playwright() as p:
             cue = sheet.locator('.cue span')
             assert cue.inner_text() == 'Tap Share'
             arrow = sheet.locator('.cue svg')
+            assert arrow.bounding_box()['height'] >= 52
+            assert cue.evaluate("e=>e.offsetWidth===1 && getComputedStyle(e).clipPath!=='none'")
+            assert sheet.locator('.cue').evaluate("e=>getComputedStyle(e).backgroundColor==='rgba(0, 0, 0, 0)'")
             def arrow_x():
                 box = arrow.bounding_box()
                 assert box['y']+box['height'] >= 630,box
                 return round(box['x']+box['width']/2)
             assert abs(arrow_x()-195) < 2
             assert arrow.evaluate('e=>!e.getAnimations().length')
+            if version == 26:
+                t.emulate_media(reduced_motion='no-preference')
+                t.wait_for_function("matchMedia('(prefers-reduced-motion: no-preference)').matches")
+                assert arrow.evaluate('''e=>{
+                    const [animation]=e.getAnimations();
+                    if (!animation) return false;
+                    animation.pause();
+                    animation.currentTime=0;
+                    const start=e.getBoundingClientRect();
+                    animation.currentTime=animation.effect.getTiming().duration/2;
+                    const peak=e.getBoundingClientRect();
+                    return Math.abs(start.left-peak.left)<1 && start.top-peak.top>2 && start.top-peak.top<=8
+                        && animation.effect.getComputedTiming().endTime<=5000;
+                }''')
+                t.emulate_media(reduced_motion='reduce')
+                t.wait_for_function("matchMedia('(prefers-reduced-motion: reduce)').matches")
             sheet.locator('.missing').click()
             assert sheet.locator('.phone').get_attribute('data-menu') == menu
             assert abs(arrow_x()-{'page':84,'more':350,'bar':195}[menu])<2
             pictures.click()
             assert pictures.is_checked() and samples.count() == 4
             assert sheet.locator('.compact').is_visible() == (menu != 'bar')
+            assert sheet.locator('.strip').evaluate('''(strip, x)=>{
+                const box=strip.getBoundingClientRect(), mark=strip.querySelector('.target').getBoundingClientRect();
+                return Math.abs(mark.left+mark.width/2-(box.left+box.width*x/280))<1;
+            }''', {'page':63, 'more':260, 'bar':140}[menu])
             assert steps.first.locator('svg.safari-icon').count() == 1
             assert cue.inner_text() == {'page':'Tap Page Menu', 'more':'Tap the three dots',
                                         'bar':'Tap the bottom edge'}[menu]

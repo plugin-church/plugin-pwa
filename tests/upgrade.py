@@ -1,4 +1,4 @@
-"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.6.3, 0.7.0, 0.7.1, 0.7.2, 0.7.3 or 0.7.4 dist directory as the first argument."""
+"""Optional compatibility check. Pass the 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.6.3, 0.7.0, 0.7.1, 0.7.2, 0.7.3, 0.7.4 or 0.7.5 dist directory as the first argument."""
 import os
 import re
 import sys
