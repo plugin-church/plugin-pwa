@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.6.3 · classic browser script */
+/* Plugin PWA · 0.7.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -16,7 +16,7 @@
         splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
         ...script.dataset
     };
-    const release = '0.6.3';
+    const release = '0.7.0';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -180,6 +180,7 @@
     }
 
     /*::cache::*/
+    /*::transitions::*/
     /*::navigation::*/
     /*::storage::*/
     /*::audit::*/
@@ -390,7 +391,7 @@
         return present(trigger);
     }
     window.PluginPWA = Object.freeze({
-        ready, version:release, prefetch, audit, diagnostics, freshness, storage:storageAPI,
+        ready, version:release, prefetch, transition, audit, diagnostics, freshness, storage:storageAPI,
         splash:Object.freeze({ready:splashReady}), cache:cacheAPI, update:updateAPI,
         get online(){return navigator.onLine;}, install:Object.freeze({show, setReminders, refresh:updateControls,
             get installed(){return installed();}, get reminders(){return reminders;}})

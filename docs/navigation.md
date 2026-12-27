@@ -37,6 +37,23 @@ The client updates the title, URL, history and focus, then dispatches `plugin-pw
 
 Only use this for trusted, static, UTF-8 content. The app must own its history. Matching pages need the same view name, language, head apart from title, body attributes and shared scripts and styles. Pages with forms, inline handlers, custom elements, embedded content or scripts in the view take the ordinary navigation path. So do missing copies, responses over 1 MiB, pages with a Content Security Policy response header and destinations whose saved HTML takes over 220 ms to read. Leave page builders and scripts that need a fresh document on full-page navigation.
 
+## Page transitions
+
+To animate [instant content swaps](#instant-navigation), add `data-transition="lift"` to the client script on every matching page. Choose `fade` (160 ms), `lift` (8 px up) or `slide` (14 px sideways). Lift and slide take 210 ms and fade in. Slide follows Back and Forward and reverses in right-to-left documents. Only the incoming `main[data-pwa-view]` moves. Initial loads and ordinary document navigations keep their browser behavior. Automatic transitions are off by default.
+
+If your site already replaces content, call the helper once after rendering a different page. No cache, routing library or HTML attributes are required. For example, a tab handler that already knows the previous and next tab positions can call
+
+```js
+PluginPWA.transition(document.getElementById('screen'), {
+  effect: 'slide',
+  direction: nextIndex < previousIndex ? 'back' : 'forward'
+});
+```
+
+Keep fixed bars and dialogs outside the animated element. For edge-to-edge slides, use `overflow-x: clip` on the parent to prevent horizontal overflow. Skip the call for background data refreshes, keystrokes and reselecting the same tab. The [Field Notes example](../examples/field-notes/app.js) uses a hash router.
+
+The helper defaults to the script setting or `PluginPWAConfig.transition`, then to `fade`. Set `data-transition="off"` or `transition: false` to disable even explicit calls. A new call on the same element replaces only Plugin PWA's previous animation. It returns `true` if motion started, or `false` if skipped, including when the page is hidden, the browser lacks Web Animations, or the user requests reduced motion. It leaves routing, focus and scrolling to the caller.
+
 ## Offline screen
 
 When a public navigation fails without a saved copy, the worker serves a retry screen at the original URL with HTTP status 503. Customize it with plain text and a six-digit button color.

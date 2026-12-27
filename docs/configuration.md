@@ -13,6 +13,7 @@ window.PluginPWAConfig = {
   background: '#164c43',
   icon: '/art/square.png',
   revision: '2',
+  transition: 'slide',
   install: { prompt: 'auto', delay: 1600, color: '#24695c' },
   splash: { icon: '/art/logo.png', color: '#164c43', size: 144 },
   shell: { url: './', routes: ['home', 'trails', 'saved'] },
@@ -33,6 +34,8 @@ window.PluginPWAConfig = {
 ```
 
 Here `background` sets the launch screen color. Omit `theme` to match the CSS page background or specify it to override the browser bar color.
+
+The optional `transition` setting selects a [page transition](navigation.md#page-transitions). With your own tab router, call `PluginPWA.transition(view)` after replacing the content. The helper runs independently of the cache. With built-in instant view swaps it runs automatically when configured.
 
 Only configure features you use. `install: false` disables prompts. `splash: false` disables generated launch images. `caching: false` disables runtime caching. The configuration worker URL resolves from the app scope. Existing script attributes take precedence and retain their script-relative resolution for `data-worker` and `data-scope`. Existing linked manifests continue to define install metadata. For versioned HTML, use a matching `X-Plugin-PWA-Version` header or `data-cache-version` attribute so the worker can recognize releases before JavaScript runs.
 

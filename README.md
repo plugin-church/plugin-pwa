@@ -1,4 +1,4 @@
-# Plugin PWA · 0.6.3
+# Plugin PWA · 0.7.0
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
@@ -8,6 +8,7 @@ Add installation, caching and offline access to an existing website with two sel
 - [Install the optional WordPress adapter](integrations/wordpress/README.md) or [download the plugin ZIP](integrations/wordpress/plugin-pwa-wordpress.zip?raw=true)
 - [Run a readiness check, inspect offline files and store preferences](docs/utilities.md)
 - [Prefetch public links, enable instant navigation and customize the offline screen](docs/navigation.md)
+- [Animate a page change or an existing tab router](docs/navigation.md#page-transitions)
 - [Generate iOS launch images](#ios-launch-images), [protect offline copies during updates](docs/offline.md#updates) and [cache external images and fonts](docs/offline.md#images-and-fonts-outside-the-app)
 
 ## Quick start
@@ -69,6 +70,7 @@ For an app at `/app/`, put both files in that directory and use `src="/app/plugi
 | `data-icon` | Same-origin image, preferably square and at least 512 px. Relative paths resolve from the app scope. Falls back to a linked site icon or an initial. |
 | `data-revision` | Change this when replacing the icon at the same URL to regenerate the cached PNGs. |
 | `data-description` | Short public description for the generated manifest and install dialog. |
+| `data-transition` | Optional [page transition](docs/navigation.md#page-transitions) for instant view swaps. Choose `fade`, `lift`, `slide` or `off`. Existing routers can call `PluginPWA.transition(view)` directly. |
 | `data-install-description` | Optional invitation text on dialog layouts that show it. |
 | `data-scope`, `data-worker` | Override the default script directory and adjacent worker URL. Both resolve relative to the script. The worker must be in the scope directory or an ancestor on the same origin. |
 
@@ -149,8 +151,8 @@ The package includes the built scripts, editable source, a loopback demo and tes
 - For local development, `python3 build.py` produces readable scripts in `dist/` using only Python. The build inlines the guide styles and the local vendor bundle.
 - For a release, run `npm ci --ignore-scripts` and then `npm run build` from the repository root. This minifies the two scripts with the pinned Terser version, retains third-party notices, and builds the matching WordPress ZIP and Pages demo. Node and Terser are build tools only.
 - Run `python3 tests/performance.py` with Python Playwright and Chromium to report raw and gzipped script sizes and check storage operations. It measures an 80-file batch and an offline worker restart using an instrumented temporary copy of the demo.
-- The optional tests require Python Playwright and Chromium. Run `python3 tests/pages.py`, `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
-- To test an upgrade from 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.6.1 or 0.6.2, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
+- The optional tests require Python Playwright and Chromium. Run `python3 tests/pages.py`, `python3 tests/install.py`, `python3 tests/offline.py`, `python3 tests/release.py`, `python3 tests/navigation.py`, `python3 tests/utilities.py`, `python3 tests/compatibility.py`, `python3 tests/transitions.py` and `python3 tests/splash.py`. Set `CHROMIUM` to use a local browser binary. Set `ENGINES=chromium,webkit` with both engines installed to run the splash tests in both. Set `TEST_FONT` to a local TTF file to test font decoding if DejaVu Sans is unavailable.
+- To test an upgrade from 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.6.1, 0.6.2 or 0.6.3, run `python3 tests/upgrade.py /path/to/previous/dist` with the previous release’s two files.
 - Before a rollout, check a fresh iPhone Safari tab and Android Chrome tab over HTTPS. Confirm the icon, name and launch URL after adding the app. Then dismiss the guide, disable reminders and reopen it from the manual button. Verify installed mode hides both controls. Check for conflicts with theme code and any existing installer.
 - For removal, clear runtime data with `PluginPWA.cache.clear()` before removing the loader. Unregister only its worker for that scope and remove its scoped caches and IndexedDB if retiring the application. Keep unrelated registrations and site data intact.
 

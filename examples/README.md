@@ -4,6 +4,8 @@ This example runs the standalone distribution with plain HTML, CSS and JavaScrip
 
 ## Test on a phone
 
+Switch between Explore, Saved and App check. Each section uses Plugin PWA’s short lift transition. The header and navigation stay in place. With Reduce Motion enabled the sections switch immediately.
+
 1. Open the [project site](https://plugin-church.github.io/plugin-pwa/) in Safari or Chrome once Pages is enabled. Wait for **Offline ready**. Tap the download icon to try the manual install flow. If installed, open the installed app online once before disconnecting.
 2. Bookmark a trail. Turn on airplane mode and make sure Wi-Fi is off.
 3. Open **Saved**, reload, and tap the trail. Its artwork and description should open. Remove the bookmark and reload to verify that local edits work offline.

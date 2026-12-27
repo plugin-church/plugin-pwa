@@ -5,6 +5,7 @@ const publicPages=new Set();
 const viewSelector='main[data-pwa-view]';
 let shell, linksEnabled=false, observer, navigationID=0, historyActive=false;
 let renderedURL=location.href.split('#')[0];
+let viewIndex=0;
 function captureShell() {
     for (const path of words(cfg.pages)) {
         try { publicPages.add(new URL(path,base).href); } catch {}
@@ -155,10 +156,13 @@ async function changeView(url,back) {
         const current=simpleView(document);
         if (!current || !doc.title || describeShell(doc,url)!==shell) throw Error('Different page layout');
         const next=doc.querySelector(viewSelector);
+        const index=back ? (history.state.pluginPWAIndex ?? 0) : viewIndex+1;
+        const direction=index<viewIndex ? 'back' : 'forward';
         if (!back) {
-            if (!historyActive) history.replaceState({pluginPWAView:true},'',location.href);
-            history.pushState({pluginPWAView:true},'',url);
+            if (!historyActive) history.replaceState({pluginPWAView:true,pluginPWAIndex:0},'',location.href);
+            history.pushState({pluginPWAView:true,pluginPWAIndex:index},'',url);
         }
+        viewIndex=index;
         historyActive=true;
         renderedURL=url;
         current.replaceWith(next);
@@ -171,6 +175,7 @@ async function changeView(url,back) {
         attempted.clear();
         observer?.disconnect();
         observeLinks(document);
+        if (transitionEffect) transition(next,{direction});
         emit('navigate',{url,back});
     } catch {
         if (id!==navigationID) return;

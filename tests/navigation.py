@@ -17,7 +17,7 @@ def html(path):
     layout='different' if title=='Other' else 'guide'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title}</title>
     <script defer src="/app/plugin-pwa.js" data-pages="{' '.join(paths)}" data-prompt="off" data-prefetch="{mode}"
-      data-navigation="instant" data-offline-title="Trail &amp; map" data-offline-message="&lt;strong&gt;Try later&lt;/strong&gt;"
+      data-navigation="instant" data-transition="slide" data-offline-title="Trail &amp; map" data-offline-message="&lt;strong&gt;Try later&lt;/strong&gt;"
       data-offline-color="#f7c645" data-offline-retry="Reload" {custom}></script></head>
     <body><header>Field Notes</header><main data-pwa-view="{layout}"><h1>{title}</h1>{extra}
     <a href="/app/guide/" id="guide">Guide</a><a href="/app/slow/" id="slow">Slow</a>
@@ -66,8 +66,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,sync_playwright() as
         t=browser.new_page(viewport=dict(width=390,height=844))
         t.set_default_timeout(5500)
         t.on('pageerror',lambda error:errors.append(str(error)))
-        t.add_init_script("""window.swaps=[];window.prefetched=[];
-          document.addEventListener('plugin-pwa:navigate',e=>swaps.push(e.detail));
+        t.add_init_script("""window.swaps=[];window.prefetched=[];window.slides=[];
+          document.addEventListener('plugin-pwa:navigate',e=>{
+              swaps.push(e.detail);
+              const frame=document.querySelector('main').getAnimations()[0]?.effect.getKeyframes()[0];
+              slides.push(parseFloat(frame?.translate)||0);
+          });
           document.addEventListener('plugin-pwa:prefetch',e=>prefetched.push(e.detail));""")
         if save:t.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         t.context.add_cookies([dict(url=base,name='auth',value='not-public')])
@@ -111,10 +115,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,sync_playwright() as
         t.wait_for_function("document.title==='Home'&&swaps.length===2")
         t.evaluate("history.forward()")
         t.wait_for_function("document.title==='Guide'&&swaps.length===3")
+        assert t.evaluate("slides")==[14,-14,14]
+        t.emulate_media(reduced_motion='reduce')
         offline(t)
         t.locator('#slow').click()
         t.wait_for_function("document.title==='Slow'&&swaps.length===4")
-        assert t.evaluate('marker===17')
+        assert t.evaluate('marker===17 && slides[3]===0')
         print('PASS Back, Forward and offline view swaps retain shell, URL, title and focus')
         r=t.goto(base+'missing/')
         assert r.status==503 and t.locator('h1').inner_text()=='Trail & map'
