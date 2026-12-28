@@ -1,6 +1,9 @@
 // Public page and API policies are shared across all tabs in this app scope.
 const controlledAtLoad = navigator.serviceWorker?.controller?.scriptURL === workerURL;
 const settings = options.caching || {};
+// The production Study tag is the opt-in. A loopback override is for local integration tests.
+const studyOrigin = settings.studyOrigin === false ? null :
+    settings.studyOrigin || 'https://study.plugin.church';
 const requested = cfg.cache !== 'off' && options.caching!==false && settings.enabled !== false;
 const explicitCaching = !!(options.caching || options.shell) ||
     ['cache','pages','precache','instant','assetOrigins','assetPaths','prefetch','navigation',
@@ -51,18 +54,24 @@ function observeWorker(reg) {
     announce();
 }
 function initialResources(criticalOnly=false) {
-    const optional = [], critical = new Set([script.src]);
+    const study = new Set(), optional = [], critical = new Set([script.src]);
     const selector = 'link[rel~="stylesheet"][href],script[src]';
     for (const el of document.querySelectorAll(criticalOnly ? selector :
         selector+',img[src],link[rel~="preload"][as="font"]')) {
         if (el.loading === 'lazy') continue;
         const url = el.currentSrc || el.src || el.href;
+        if (studyOrigin && el.matches('script[data-church][crossorigin="anonymous"]') &&
+            url === studyOrigin+'/embed/install.js' && settings.assets!==false) {
+            study.add(studyOrigin+'/embed/offline.js');
+            study.add(studyOrigin+'/embed/plugin-study.js');
+            continue;
+        }
         if (url.startsWith(base.href) && el.matches('script, link[rel~="stylesheet"]')) critical.add(url);
         else if (optional.length < 48) optional.push(url);
     }
     // Images earlier in the DOM must not crowd out the scripts needed to boot.
-    const urls = [...new Set([...critical,...optional])].slice(0,48);
-    return {urls,critical:[...critical],document:location.href.split('#')[0]};
+    const urls = [...new Set([...critical,...study,...optional])].slice(0,48);
+    return {urls,critical:[...critical,...study],document:location.href.split('#')[0]};
 }
 async function configureCache(generated) {
     const rules = [
@@ -73,7 +82,7 @@ async function configureCache(generated) {
     for (const field of ['Page','Title','Message','Retry','Color']) {
         if (cfg['offline'+field]) offline[field.toLowerCase()]=cfg['offline'+field];
     }
-    const config = {...settings, rules, virtual:generated, enabled:requested,offline,shell:options.shell,
+    const config = {...settings, studyOrigin, rules, virtual:generated, enabled:requested,offline,shell:options.shell,
         navigation:instantNavigation,
         instant:cfg.instant === undefined ? settings.instant : !['off','false'].includes(cfg.instant),
         assetOrigins:[...words(cfg.assetOrigins),...(settings.assetOrigins || [])],
@@ -82,8 +91,8 @@ async function configureCache(generated) {
         precache:[...words(cfg.precache),...(settings.precache || [])]};
     const resources = initialResources();
     // An older worker must never receive a policy change it would apply destructively.
-    if (controlledAtLoad && await askWorker('protocol',{protocol:7},2200)!==7) throw Error('Waiting for the new worker.');
-    const policy = {config,critical:resources.critical,document:resources.document,protocol:7,loader:script.src};
+    if (controlledAtLoad && await askWorker('protocol',{protocol:8},2200)!==8) throw Error('Waiting for the new worker.');
+    const policy = {config,critical:resources.critical,document:resources.document,protocol:8,loader:script.src};
     const result = await askWorker('configure',policy);
     connected = true;
     enabled = result.enabled;

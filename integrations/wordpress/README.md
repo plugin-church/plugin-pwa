@@ -14,6 +14,8 @@ This optional plugin reads branding on the server and supplies a normal `window.
 
 The plugin serves `plugin-pwa.js` and `plugin-pwa-sw.js` under that folder, so reserve those names. If the host handles .js URLs directly and returns a 404, copy the two files from the ZIP’s assets directory into the public app folder or route those two requests to WordPress. The site must already provide its own landing page. When WordPress serves the scripts, each response includes an ETag. A browser rechecking an unchanged script can receive a 304 response without downloading it again.
 
+For [Plugin Study embeds](../../docs/offline.md#plugin-study-embeds), update the ZIP and keep the existing external Study tag. If Study is on the public start page, enable offline startup there. The church does not need to upload Study scripts to WordPress.
+
 ## How branding is selected
 
 | Setting | Automatic source |

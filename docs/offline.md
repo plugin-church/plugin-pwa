@@ -60,6 +60,21 @@ The equivalent JavaScript settings are `caching.assetPaths` and `caching.assetOr
 
 The worker requests external assets anonymously. The server must permit CORS and return a cacheable response with the correct content type. An image that only works as an opaque response can still display online. To guarantee an asset is checked during updates, include its eligible URL in the precache list. For a host that cannot provide CORS, use a public same-site copy if permitted.
 
+## Plugin Study embeds
+
+Starting with 0.8.0, an approved church can keep the standard external Study tag in the initial HTML of a public page inside the app scope.
+
+```html
+<script defer crossorigin="anonymous" src="https://study.plugin.church/embed/install.js"
+        data-church="YOUR-CHURCH-SLUG"></script>
+```
+
+Keep asset caching on. Mark the page public with a response header or include its exact path in `data-pages` only if the HTML is safe for everyone. Visit the canonical page online, sign in, let the readings download and check `await PluginPWA.audit()`. Close the app and reopen that page offline. Iframe embeds require connectivity.
+
+The worker always tries the live installer and never saves it. For offline startup it saves only the public CORS scripts at `https://study.plugin.church/embed/offline.js` and `https://study.plugin.church/embed/plugin-study.js`. The first must identify the current origin in `X-Plugin-Study-Host`. An online refusal or iframe decision invalidates offline startup. Study manages private readings and pending completions separately. Do not add Study to public API rules or `assetOrigins`.
+
+To disable this integration, set `caching.studyOrigin` to `false` in `window.PluginPWAConfig` before loading Plugin PWA. Production sites cannot substitute another script origin.
+
 ## Public APIs and custom rules
 
 Place configuration **before** the deferred script. This example serves a public page and a JSON endpoint under the same app directory. An exact rule opts the route into offline storage. A page in `data-pages` gets a network-first rule unless an explicit rule overrides it.

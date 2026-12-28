@@ -1,7 +1,7 @@
-/* Plugin PWA 0.7.7 · standalone worker, scoped to one app folder */
+/* Plugin PWA 0.8.0 · standalone worker, scoped to one app folder */
 'use strict';
 const base = self.registration.scope;
-const release = '0.7.7';
+const release = '0.8.0';
 const installBucket = 'plugin-pwa:install:v1:' + base;
 const manifest = new URL('manifest.webmanifest',base).href;
 const resources = new Set([manifest, ...[192,512].map(size => new URL('plugin-pwa-'+size+'.png',base).href)]);
@@ -94,7 +94,20 @@ function assetFolder(value) {
         url.search || url.hash || !url.pathname.endsWith('/')) throw Error('Use a same-site asset directory ending in /.');
     return url.pathname;
 }
+// Never grant executable access via the image/font allowlist. Keep test
+// services isolated from deployed sites, even if a page sends a raw policy.
+function studyService(value) {
+    if (!value) return null;
+    if (value==='https://study.plugin.church') return value;
+    const local=host=>['localhost','127.0.0.1','[::1]'].includes(host);
+    const url=new URL(value);
+    if (local(self.location.hostname) && local(url.hostname) && value===url.origin &&
+        ['http:','https:'].includes(url.protocol)) return value;
+    throw Error('Expected the Plugin Study service origin.');
+}
 function outsideKind(url,cfg) {
+    if (cfg.studyOrigin && (url.href===cfg.studyOrigin+'/embed/plugin-study.js' ||
+        url.href===cfg.studyOrigin+'/embed/offline.js')) return 'script';
     if (url.href.startsWith(base)) return;
     const allowed = url.origin === self.location.origin
         ? cfg.assetPaths?.some(folder=>url.pathname.startsWith(folder))
@@ -118,6 +131,7 @@ function safeURL(url, outside, mappedAsset) {
 }
 function policy(input = {}) {
     const access = {
+        studyOrigin:input.assets===false ? null : studyService(input.studyOrigin),
         assetRoutes:{},
         assetOrigins:[...new Set((input.assetOrigins||[]).map(assetOrigin))],
         assetPaths:[...new Set((input.assetPaths||[]).map(assetFolder))]
@@ -139,7 +153,7 @@ function policy(input = {}) {
         if (!item || typeof item.match !== 'string' || !item.match) throw Error('A rule needs an exact path.');
         const key = locationFor(item.match);
         const kind = item.kind || 'json';
-        if (!key.startsWith(base) && kind!=='asset') throw Error('Only public images and fonts may use other origins.');
+        if (!key.startsWith(base) && kind!=='asset') throw Error('Only approved public assets may use other origins.');
         if (!['page','json','asset'].includes(kind)) throw Error('Unknown resource kind.');
         const strategy = item.strategy || (kind === 'page' ? 'network-first' : 'stale-while-revalidate');
         if (!strategies.includes(strategy)) throw Error('Unknown caching strategy.');
@@ -209,6 +223,7 @@ function route(cfg, url, request) {
     const mapped=url.href.startsWith(base) && cfg.assetRoutes?.[url.pathname];
     if (!safeURL(url,outside,mapped)) return;
     if (mapped && request && request.destination!==mapped) return;
+    if (outside==='script' && request && request.mode!=='cors') return;
     if (outside && request && (request.destination !== outside ||
         (request.credentials==='include' && request.mode==='cors'))) return;
     const explicit = cfg.rules[url.href];
@@ -237,6 +252,12 @@ function eligibility(response, rule) {
     const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
     if (rule.mapped==='style') return type==='text/css';
     if (rule.mapped==='script') return /^(text|application)\/(x-)?javascript$/.test(type);
+    if (rule.outside === 'script') {
+        if (response.type!=='cors' || !/^(text|application)\/javascript$/.test(type) ||
+            !/(?:^|,)\s*public\s*(?:,|$)/i.test(cc)) return false;
+        return new URL(response.url).pathname!=='/embed/offline.js' ||
+            response.headers.get('X-Plugin-Study-Host')===self.location.origin;
+    }
     if (rule.outside === 'image') return /^image\//.test(type);
     if (rule.outside === 'font') return /^(?:font\/|application\/(?:font-woff|x-font-ttf|x-font-opentype))/.test(type);
     if (rule.outside === 'style') return type === 'text/css';
@@ -562,12 +583,41 @@ async function handle(request,background) {
             redirect:'error',referrerPolicy:'no-referrer',signal:request.signal});
         return serve(shellRequest,cfg,route(cfg,target),background);
     }
+    // The live installer is never stored. Fall back only on transport failure
+    // or a transient outage, never on a refusal or an online iframe decision.
+    if (cfg?.enabled && cfg.studyOrigin && href===cfg.studyOrigin+'/embed/install.js' &&
+        request.destination==='script' && request.mode==='cors' && request.credentials!=='include') {
+        const bootstrap=cfg.studyOrigin+'/embed/offline.js';
+        let response;
+        try {
+            response=await fetch(request,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+            if (response.status<500 && ![408,429].includes(response.status)) {
+                if (!response.ok || response.headers.get('X-Plugin-Study-Host')!==self.location.origin)
+                    background(serialize(async()=>{ if (cfg===await configuration()) await remove(bootstrap); }));
+                return response;
+            }
+        } catch { /* Try the approved public startup pair below. */ }
+        const files=await Promise.all([bootstrap,cfg.studyOrigin+'/embed/plugin-study.js'].map(
+            url=>read(url,route(cfg,new URL(url))).catch(()=>null)));
+        if (files.every(file=>file && eligibility(file.response,{outside:'script'})) &&
+            cfg===await configuration()) {
+            // Do not let the renderer reuse this substitute as the live
+            // installer on reload. Only the separate worker copy is reusable.
+            return new Response(files[0].response.body,{headers:{
+                'Content-Type':'application/javascript; charset=utf-8',
+                'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'
+            }});
+        }
+        return response || Response.error();
+    }
     const rule = route(cfg,new URL(href),request);
     return rule ? serve(request,cfg,rule,background,href) : fetch(request);
 }
 self.addEventListener('fetch',event => {
     const r = event.request, h = r.headers;
-    if (r.method !== 'GET' || (!r.url.startsWith(base) && !['image','font','style'].includes(r.destination)) || ['no-store','only-if-cached'].includes(r.cache) ||
+    const study = r.destination==='script' && r.mode==='cors' && r.credentials!=='include' &&
+        /^\/embed\/(?:install|offline|plugin-study)\.js$/.test(new URL(r.url).pathname);
+    if (r.method !== 'GET' || (!r.url.startsWith(base) && !study && !['image','font','style'].includes(r.destination)) || ['no-store','only-if-cached'].includes(r.cache) ||
         (r.credentials === 'include' && r.mode !== 'navigate' && !r.destination) ||
         /no-store/i.test(h.get('Cache-Control') || '') ||
         h.has('authorization') || h.has('range') ||
@@ -612,7 +662,12 @@ function launchAssets(data,cfg) {
     return [...required];
 }
 function requiredURLs(data,cfg,prior) {
-    const required=new Set([...cfg.precache,...cfg.critical]);
+    // Do not stall a site upgrade on an iframe-only installation or a
+    // not-yet-deployed Study endpoint. Protect a previously working pair.
+    const required=new Set(cfg.precache);
+    for (const url of cfg.critical) {
+        if (outsideKind(new URL(url),cfg)!=='script' || prior.has(url)) required.add(url);
+    }
     for (const path of [base,data.document]) {
         if (!path) continue;
         const url=new URL(shellKey(cfg.shell,new URL(path,base).href));
@@ -658,7 +713,7 @@ async function prepare(cfg,paths) {
 let configurations = Promise.resolve();
 async function configure(data) {
     const prev=await configuration();
-    if (prev && data.protocol!==7) return {enabled:prev.enabled,changed:false};
+    if (prev && data.protocol!==8) return {enabled:prev.enabled,changed:false};
     const cfg=policy(data.config);
     if (data.loader && route(cfg,new URL(data.loader))?.kind==='asset') cfg.loader=data.loader;
     const priorPolicy={...prev};
@@ -723,7 +778,7 @@ async function inspect(cfg,data) {
 }
 async function command(data,background) {
     // Keep old clients functional offline without allowing policy downgrades.
-    if (data.action === 'protocol') return [4,5,6,7].includes(data.protocol) ? data.protocol : 3;
+    if (data.action === 'protocol') return [4,5,6,7,8].includes(data.protocol) ? data.protocol : 3;
     if (data.action === 'configure') {
         const update = configurations.then(()=>configure(data));
         configurations=update.catch(()=>{});
@@ -776,6 +831,23 @@ async function command(data,background) {
             } catch { return false; }
         });
         const current = typeof data.document === 'string' ? [data.document] : [];
+        const bootstrap=cfg.studyOrigin+'/embed/offline.js', module=cfg.studyOrigin+'/embed/plugin-study.js';
+        if (cfg.studyOrigin && assets.includes(bootstrap) && assets.includes(module)) {
+            // Only approved native hosts need the large module. A failed
+            // permission check leaves the existing frame installation alone.
+            const other=assets.filter(url=>url!==module && url!==bootstrap);
+            const rest=warm(cfg,[...current,...cfg.precache,...other]);
+            const result=await warm(cfg,[bootstrap]);
+            if (result.saved.includes(bootstrap)) {
+                const extra=await warm(cfg,[module]);
+                result.saved.push(...extra.saved);
+                result.skipped.push(...extra.skipped);
+            }
+            const regular=await rest;
+            result.saved.push(...regular.saved);
+            result.skipped.push(...regular.skipped);
+            return result;
+        }
         return warm(cfg,[...current,...cfg.precache,...assets]);
     }
     if (data.action === 'precache') return warm(cfg,paths);

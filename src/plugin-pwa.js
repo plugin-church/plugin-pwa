@@ -1,4 +1,4 @@
-/* Plugin PWA · 0.7.7 · classic browser script */
+/* Plugin PWA · 0.8.0 · classic browser script */
 (() => {
     'use strict';
     const script = document.currentScript;
@@ -17,7 +17,7 @@
         splashIcon:splash.icon, splashColor:splash.color, splashSize:splash.size,
         ...script.dataset
     };
-    const release = '0.7.7';
+    const release = '0.8.0';
     let generatedManifest = false;
     const base = new URL(cfg.scope || './', script.src);
     if (!base.pathname.endsWith('/')) base.pathname += '/';

@@ -1,4 +1,4 @@
-# Plugin PWA · 0.7.7
+# Plugin PWA · 0.8.0
 
 Add installation, caching and offline access to an existing website with two self-hosted scripts. You can keep your existing navigation, HTML and server. No WordPress plugin, npm installation, build process or hosted service is required to use it.
 
@@ -23,6 +23,8 @@ Copy the two files from `dist/` into the site's public root over HTTPS. On a pub
 Leave out `data-pages` if the server already marks public HTML with `Cache-Control: public`. Only opt in pages that are safe for everyone. Public assets are cached automatically. Existing `fetch()` calls can use [exact public JSON rules](docs/offline.md#public-apis-and-custom-rules). Private and no-store responses remain excluded. There is no offline form submission or media downloading.
 
 The example uses `data-instant` to open previously saved public pages immediately and refresh them in the background. Omit it if navigation should check the server first. Pages and public data refresh when visitors return to the app. The library leaves the visible page in place.
+
+Approved churches can [reopen Plugin Study offline](docs/offline.md#plugin-study-embeds) with the standard remote embed tag.
 
 ## Try the demo
 
